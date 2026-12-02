@@ -12,7 +12,7 @@
 <header class="top">
   <div class="brand">
     <h1>Neural Creatures</h1>
-    <p class="tag">Grown from a single cell by a 10,000-parameter neural network. Live on your GPU.</p>
+    <p class="tag">Four animals grown from single cells by one 11,000-parameter neural network. Live on your GPU.</p>
   </div>
   <button id="aboutBtn" class="ghost" aria-haspopup="dialog" aria-controls="about">About the science</button>
 </header>
@@ -73,11 +73,15 @@
   <section>
     <h3>One cell, one rule, one creature</h3>
     <p>Every animal starts as one cell. No cell holds a picture of the body. Each one only senses its neighbours and responds. The body plan <em>emerges</em> from millions of these local decisions. Biologists call this <strong>morphogenesis</strong>.</p>
-    <p>Here every cell of a 48×48 grid runs the <em>same</em> small neural network (about 10,000 weights). A cell holds 16 numbers: 4 are its visible colour and opacity, and 12 are hidden "chemical" signals it shares with its neighbours. At each step a cell sees itself and its neighbours through four fixed filters, and the network proposes how its 16 numbers should change. The network was trained so that, starting from one seed cell, the colony grows into an axolotl and stays one.</p>
+    <p>Here every cell of a 48×48 grid runs the <em>same</em> small neural network (about 11,000 weights). A cell holds 16 numbers: 4 are its visible colour and opacity, and 12 are hidden "chemical" signals it shares with its neighbours. At each step a cell sees itself and its neighbours through four fixed filters, and the network proposes how its 16 numbers should change. The network was trained so that, starting from one seed cell, the colony grows into the animal its genome names, and stays that animal.</p>
   </section>
   <section>
     <h3>Why it heals</h3>
     <p>During training, half-grown and fully grown creatures were stored in a "pool" and reused, so the rule learned to <em>keep</em> the shape, not just reach it once. Some of those creatures were cut with random circular wounds before being grown again, so the rule also learned to repair them. The axolotl is a fitting subject: real axolotls regrow whole limbs.</p>
+  </section>
+  <section>
+    <h3>One rule, many bodies: the genome</h3>
+    <p>An axolotl and a starfish are built by remarkably similar cell machinery; what differs is the genome each cell reads. Here a single network grows four regenerating animals (axolotl, sea star, planarian flatworm and hydra). Each species is just 8 learned numbers, its <em>genome</em>, fed to every cell alongside what it senses. Like DNA, the genome is identical in every cell of the body. Cells differ only in how they read it given their surroundings. This is a <strong>developmental encoding</strong>: the genome doesn't describe the body, it parameterises the process that builds it.</p>
   </section>
   <section>
     <h3>Morphogens: Turing's invisible chemistry</h3>

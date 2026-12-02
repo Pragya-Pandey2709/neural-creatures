@@ -5,7 +5,7 @@ import { NCAEngine, shaderDefines } from './engine.js';
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
 const params = new URLSearchParams(location.search);
-const modelName = params.get('model') || 'axolotl';
+const modelName = params.get('model') || 'creatures';
 
 function showFallback(msg) {
   const f = $('fallback');

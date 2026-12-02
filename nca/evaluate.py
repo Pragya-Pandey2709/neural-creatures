@@ -21,7 +21,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from .export import load
+from .export import load, load_genomes
 from .model import NCA, seed_state
 from .targets import padded_target
 from .train import circle_damage
@@ -78,6 +78,17 @@ def damage(kind: str, x: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
     return x * keep
 
 
+class Conditioned(torch.nn.Module):
+    """A genome model with its genome fixed, so it steps like a plain NCA."""
+
+    def __init__(self, model: NCA, genome: torch.Tensor):
+        super().__init__()
+        self.model, self.genome = model, genome
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.model(x, None, self.genome.expand(x.shape[0], -1))
+
+
 @torch.no_grad()
 def grow(model: NCA, x: torch.Tensor, steps: int, target: torch.Tensor, every: int = 1) -> tuple[torch.Tensor, list]:
     curve = []
@@ -98,10 +109,11 @@ def filmstrip(frames: list[torch.Tensor], path: Path, scale: int = 4) -> None:
     img.resize((img.width * scale, img.height * scale), Image.Resampling.NEAREST).save(path)
 
 
+@torch.no_grad()
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default="checkpoints/axolotl/model.pt")
-    ap.add_argument("--target", default="axolotl")
+    ap.add_argument("--target", default="axolotl", help="creature; for genome models, also the species")
     ap.add_argument("--grid", type=int, default=48)
     ap.add_argument("--size", type=int, default=32)
     ap.add_argument("--n", type=int, default=64, help="creatures per test")
@@ -116,6 +128,9 @@ def main() -> None:
     torch.manual_seed(1)
     gen = torch.Generator().manual_seed(1)
     model = load(Path(a.ckpt)).to(dev)
+    genomes = load_genomes(Path(a.ckpt))
+    if genomes:
+        model = Conditioned(model, torch.tensor(genomes[a.target], device=dev)[None])
     target = torch.from_numpy(padded_target(a.target, a.grid, a.size)).to(dev)[None]
 
     empty = float((target**2).mean())  # error of an empty canvas: the scale for "relative error"
@@ -155,6 +170,9 @@ def main() -> None:
         xd = damage(kind, base.clone(), gen)
         dmg = mse(xd, target).cpu()
         valid = ((xd[:, 3] > 0.1).float().sum(dim=(1, 2)).cpu() <= 0.9 * alive_pre) & (dmg > pre)
+        if not valid.any():  # e.g. an untrained model with no body to wound
+            regen[kind] = {"seen_in_training": kind == "circle", "n_valid_wounds": 0}
+            continue
         xr, rc = grow(model, xd, a.regen_steps, target, every=5)
         rc = torch.stack(rc)  # (steps/5, n)
         r = (dmg - rc) / (dmg - twin).clamp_min(1e-9)
@@ -199,7 +217,7 @@ def main() -> None:
         frames.append(y)
     filmstrip(frames, out / "growth.png")
 
-    res = {"checkpoint": a.ckpt, "growth": growth, "regeneration": regen}
+    res = {"checkpoint": a.ckpt, "target": a.target, "growth": growth, "regeneration": regen}
     (out / "metrics.json").write_text(json.dumps(res, indent=1))
     print(json.dumps({"growth": growth, "regen": {k: {kk: v[kk] for kk in v if "curve" not in kk}
                                                   for k, v in regen.items()}}, indent=1))

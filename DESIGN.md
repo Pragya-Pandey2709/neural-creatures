@@ -101,7 +101,7 @@ Compute. The M1 GPU is shared with two other projects' local LLM jobs, and PyTor
 - **Translation-tolerant secondary metric:** the best match within ±4 cells of shift. It was added after inspecting failures on the final model: most "failed" circle wounds had regrown a complete axolotl about one cell off position. A circle through the trunk can split the creature into fragments, and regrowth re-centres on a surviving fragment. Both numbers are reported, and the strict one stays the headline.
 - **Why not a global threshold?** The first version called a creature healed once its error dropped below 2× the intact creatures' error. Tested on a half-trained checkpoint, that rule reported barely visible wounds as "healed in 5 steps", so it was replaced *before* evaluating the final model. Thresholds should be tied to the damage actually done.
 
-## Milestone 2 (in progress): genome and morphogens
+## Milestone 2: genome and morphogens
 
 ### The genome is an input to every cell
 - Each species gets a learned vector of 8 numbers, its **genome**, trained jointly with the shared rule. The genome is appended to *every* cell's 64 perception inputs, so the MLP sees 72 numbers.
@@ -116,8 +116,16 @@ Compute. The M1 GPU is shared with two other projects' local LLM jobs, and PyTor
 - Each channel is normalised by its 90th-percentile magnitude over living cells. This is computed from the periodic GPU readback, because raw hidden values range over orders of magnitude between channels.
 - Colour is hue = the mix of the three chemicals and brightness = their total (tone-mapped). Additive colour clipped to white wherever all three were strong.
 
-### Training compute for milestone 2
-Several species need roughly proportionally more iterations. `kaggle/build.py` bundles the training code into a self-contained private Kaggle notebook (free T4 GPU), so a multi-species run doesn't need the shared M1 GPU.
+### Training compute and what the results say
+- The run: 4 species, 5,000 iterations, batch 8, genome noise 0.05, trained locally on the M1. It took about 2.5 h because the GPU was shared with local LLM jobs.
+- **The genome works:** each species' own error is 20 to 70× lower than its error against any other species' target. Interpolated genomes grow coherent in-between bodies, which is exactly what crossover in milestone 4 needs.
+- **The cost of sharing:** persistence and healing are much worse than the single-species model (README table). Two explanations are consistent with what we see:
+  1. capacity, since the same 128 hidden units now encode four body plans;
+  2. budget, since each species saw about 1,250 iterations' worth of updates against 3,000 for the axolotl alone.
+
+  We haven't yet separated the two. The next experiments are a longer run, then hidden = 192.
+- `kaggle/build.py` bundles the training code into a self-contained private Kaggle notebook (free T4 GPU), so those runs needn't use the shared M1.
+- Grown and regenerated filmstrips look better than the strict numbers suggest: most half-amputated creatures regrow the missing half, just not to within 90% of their own pre-wound error. The README reports the strict numbers.
 
 ## Milestone 3 (groundwork): Hebbian plasticity inside each cell
 
