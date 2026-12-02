@@ -30,6 +30,10 @@
       <button id="stepBtn" title="Advance one step (.)">Step</button>
       <button id="reset" title="Plant a fresh seed (R)">New seed</button>
     </div>
+    <fieldset class="seg" id="speciesSel" hidden>
+      <legend>Genome</legend>
+      <div class="row" id="speciesBtns"></div>
+    </fieldset>
     <label class="slider">
       <span>Speed <output id="speedOut">2</output> steps/frame</span>
       <input id="speed" type="range" min="1" max="16" value="2">
@@ -42,13 +46,23 @@
       <legend>View</legend>
       <label><input type="radio" name="mode" value="0" checked> Creature</label>
       <label><input type="radio" name="mode" value="1"> Life field</label>
+      <label><input type="radio" name="mode" value="2"> Morphogens</label>
     </fieldset>
+    <label class="slider" id="morphSel" hidden>
+      <span>Hidden channels shown (magenta, cyan, yellow)</span>
+      <select id="morph">
+        <option value="4">4, 5, 6</option>
+        <option value="7">7, 8, 9</option>
+        <option value="10">10, 11, 12</option>
+        <option value="13">13, 14, 15</option>
+      </select>
+    </label>
     <dl class="stats">
       <div><dt>Step</dt><dd id="stStep">0</dd></div>
       <div><dt>Living cells</dt><dd id="stAlive">1</dd></div>
       <div><dt>Steps/s</dt><dd id="stRate">-</dd></div>
     </dl>
-    <p class="small">Keys: <kbd>Space</kbd> pause, <kbd>.</kbd> step, <kbd>R</kbd> reseed, <kbd>V</kbd> view.
+    <p class="small">Keys: <kbd>Space</kbd> pause, <kbd>.</kbd> step, <kbd>R</kbd> reseed, <kbd>V</kbd> cycle views.
       Shift-click (or long-press) plants a new seed cell.</p>
   </aside>
 </main>
@@ -64,6 +78,10 @@
   <section>
     <h3>Why it heals</h3>
     <p>During training, half-grown and fully grown creatures were stored in a "pool" and reused, so the rule learned to <em>keep</em> the shape, not just reach it once. Some of those creatures were cut with random circular wounds before being grown again, so the rule also learned to repair them. The axolotl is a fitting subject: real axolotls regrow whole limbs.</p>
+  </section>
+  <section>
+    <h3>Morphogens: Turing's invisible chemistry</h3>
+    <p>In 1952 Alan Turing showed that two chemicals that react and diffuse can spontaneously form spots and stripes. He called them <strong>morphogens</strong>. Biologists later found real ones that tell cells where they are in the embryo. Each cell here carries 12 hidden numbers that its neighbours can sense. Nobody told the network what to use them for; it invented its own chemical signals during training. The <em>Morphogens</em> view shows three of them at a time. Each cell senses them through a gradient filter ("which way is it stronger?") and a Laplacian, which is exactly the diffusion term in Turing's equations.</p>
   </section>
   <section>
     <h3>Why cells update at random</h3>

@@ -23,7 +23,7 @@ eval:             ## measured results -> results/axolotl/metrics.json + filmstri
 	$(PY) -m nca.evaluate --ckpt checkpoints/axolotl/model.pt --out results/axolotl
 
 fixture:          ## regenerate the shader parity fixture from PyTorch
-	$(PY) -m nca.fixture
+	$(PY) -m nca.fixture $(if $(wildcard checkpoints/axolotl/model.pt),--ckpt checkpoints/axolotl/model.pt)
 
 serve:            ## local static server for web/
 	$(PY) -m http.server $(PORT) --bind 127.0.0.1 --directory web

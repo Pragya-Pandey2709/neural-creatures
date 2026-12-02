@@ -2,10 +2,13 @@
 
 Everything reported in the README comes from this script's JSON output.
 
-Success threshold: a creature "matches" its target when its RGBA mean squared
-error is below TAU, where TAU = 2 x the 95th-percentile error of intact
-creatures at step 200. The rule is fixed in code before looking at the damage
-results, so the threshold is not tuned to make regeneration look good.
+Errors are RGBA mean squared error divided by the error of an empty canvas
+("relative error": 0 = perfect, 1 = nothing there). Regeneration success is
+paired per creature: it must remove 90% of the extra error its wound caused,
+returning close to its own pre-wound state. (A first version used a global
+threshold, 2x the intact creatures' error; on a half-trained checkpoint it
+called barely-visible wounds "healed in 5 steps", so it was replaced before
+evaluating the final model.)
 """
 
 from __future__ import annotations
@@ -26,6 +29,23 @@ from .train import circle_damage
 
 def mse(x: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
     return ((x[:, :4] - target) ** 2).mean(dim=(1, 2, 3))
+
+
+def shift_mse(x: torch.Tensor, target: torch.Tensor, max_shift: int = 4) -> tuple[torch.Tensor, torch.Tensor]:
+    """Best MSE over translations of up to max_shift cells, and the shift distance that achieved it.
+
+    Pixel MSE against a fixed target counts a perfectly regrown but displaced
+    creature as a failure; this separates "wrong shape" from "right shape, moved".
+    """
+    best = torch.full((x.shape[0],), float("inf"), device=x.device)
+    dist = torch.zeros(x.shape[0], device=x.device)
+    for dy in range(-max_shift, max_shift + 1):
+        for dx in range(-max_shift, max_shift + 1):
+            e = mse(torch.roll(x, (dy, dx), dims=(2, 3)), target)
+            better = e < best
+            best = torch.where(better, e, best)
+            dist = torch.where(better, torch.full_like(dist, (dx * dx + dy * dy) ** 0.5), dist)
+    return best, dist
 
 
 def damage(kind: str, x: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
@@ -98,43 +118,68 @@ def main() -> None:
     model = load(Path(a.ckpt)).to(dev)
     target = torch.from_numpy(padded_target(a.target, a.grid, a.size)).to(dev)[None]
 
+    empty = float((target**2).mean())  # error of an empty canvas: the scale for "relative error"
+
     # 1. Growth from a single seed, then long-term persistence.
     x = seed_state(a.n, a.grid, device=dev)
     x, curve = grow(model, x, a.long, target, every=10)
     curve = torch.stack(curve)  # (long/10, n)
     at = lambda s: curve[s // 10 - 1]
-    intact200 = at(200)
-    tau = float(2 * torch.quantile(intact200, 0.95))
+    after200 = curve[200 // 10 - 1 :]
     growth = {
         "n": a.n,
-        "tau": tau,
-        "mse_at_step": {s: {"median": float(at(s).median()), "max": float(at(s).max())}
-                        for s in (50, 100, 200, 500, 1000, a.long) if s <= a.long},
-        "first_step_below_tau_median": int(
-            np.median([(np.argmax(c < tau) + 1) * 10 if (c < tau).any() else -1 for c in curve.T.numpy()])),
-        "stable_fraction_at_long": float((at(a.long) < tau).float().mean()),
-        "stable_fraction_all_checkpoints_after_200": float(
-            (curve[200 // 10 - 1 :] < tau).all(dim=0).float().mean()),
+        "empty_canvas_mse": empty,
+        "relative_error_at_step": {s: {"median": float(at(s).median()) / empty, "max": float(at(s).max()) / empty}
+                                   for s in (25, 50, 75, 100, 200, 500, 1000, a.long) if s <= a.long},
+        # Stable = never drifts above 1.5x its own step-200 error (no decay, explosion or death).
+        "stable_fraction": float((after200 <= 1.5 * at(200)).all(dim=0).float().mean()),
+        "alive_cells_at_long_median": float(((x[:, 3] > 0.1).float().sum(dim=(1, 2))).median()),
+        "target_alive_cells": float((target[0, 3] > 0.1).float().sum()),
     }
 
     # 2. Regeneration from grown creatures (grown for 300 steps), per wound type.
+    #    recovered fraction r(t) = (mse_wounded - mse_t) / (mse_wounded - mse_twin_t), where the
+    #    twin is the same creature left unwounded for the same number of steps (so slow drift
+    #    of an intact creature is not counted against healing);
+    #    success = r >= 0.9 at the end, i.e. 90% of the error the wound caused is gone.
+    #    Wounds that removed < 10% of the living cells (a slash that missed) are excluded.
     base = seed_state(a.n, a.grid, device=dev)
     base, _ = grow(model, base, 300, target, every=300)
+    pre = mse(base, target).cpu()
+    alive_pre = (base[:, 3] > 0.1).float().sum(dim=(1, 2)).cpu()
+    twin_x, twin = grow(model, base.clone(), a.regen_steps, target, every=5)
+    twin = torch.stack(twin)  # (steps/5, n)
+    twin_end_s, _ = (t.cpu() for t in shift_mse(twin_x, target))
     regen = {}
     for kind in ("circle", "half", "slash"):
         xd = damage(kind, base.clone(), gen)
-        before = mse(xd, target)
-        _, rc = grow(model, xd, a.regen_steps, target, every=5)
-        rc = torch.stack(rc)
-        ok = rc[-1] < tau
-        rec_steps = [(int(np.argmax(c < tau)) + 1) * 5 for c, k in zip(rc.T.numpy(), ok.cpu().numpy()) if k]
+        dmg = mse(xd, target).cpu()
+        valid = ((xd[:, 3] > 0.1).float().sum(dim=(1, 2)).cpu() <= 0.9 * alive_pre) & (dmg > pre)
+        xr, rc = grow(model, xd, a.regen_steps, target, every=5)
+        rc = torch.stack(rc)  # (steps/5, n)
+        r = (dmg - rc) / (dmg - twin).clamp_min(1e-9)
+        ok = (r[-1] >= 0.9) & valid
+        rec_steps = [(int(np.argmax(rr >= 0.9)) + 1) * 5 for rr, k in zip(r.T.numpy(), ok.numpy()) if k]
+        # Secondary, translation-tolerant view of the final state (added after
+        # inspecting failures: most regrew a whole axolotl a few cells away).
+        end_s, end_shift = (t.cpu() for t in shift_mse(xr, target))
+        r_shift = (dmg - end_s) / (dmg - twin_end_s).clamp_min(1e-9)
+        ok_shift = (r_shift >= 0.9) & valid
         regen[kind] = {
             "seen_in_training": kind == "circle",
-            "success_rate": float(ok.float().mean()),
-            "mse_after_damage_median": float(before.median()),
-            "mse_after_regrowth_median": float(rc[-1].median()),
-            "recovery_steps_median": float(np.median(rec_steps)) if rec_steps else None,
-            "curve_median": [float(v) for v in rc.median(dim=1).values],
+            "n_valid_wounds": int(valid.sum()),
+            "success_rate": float(ok.sum() / valid.sum().clamp_min(1)),
+            "cells_removed_median_fraction": float(
+                (1 - (xd[:, 3] > 0.1).float().sum(dim=(1, 2)).cpu() / alive_pre)[valid].median()),
+            "relative_error_before_wound_median": float(pre[valid].median()) / empty,
+            "relative_error_after_wound_median": float(dmg[valid].median()) / empty,
+            "relative_error_after_regrowth_median": float(rc[-1][valid].median()) / empty,
+            "relative_error_unwounded_twin_median": float(twin[-1][valid].median()) / empty,
+            "steps_to_90pct_recovery_median": float(np.median(rec_steps)) if rec_steps else None,
+            "shift_tolerant_success_rate": float(ok_shift.sum() / valid.sum().clamp_min(1)),
+            "shift_cells_of_pixel_failures_median": float(end_shift[valid & ~ok].median()) if (valid & ~ok).any()
+            else None,
+            "relative_error_curve_median": [float(v) / empty for v in rc[:, valid].median(dim=1).values],
         }
         if kind == "half":
             # Filmstrip for the README: one creature losing half its body and regrowing.
@@ -156,8 +201,7 @@ def main() -> None:
 
     res = {"checkpoint": a.ckpt, "growth": growth, "regeneration": regen}
     (out / "metrics.json").write_text(json.dumps(res, indent=1))
-    print(json.dumps({"growth": growth, "regen": {k: {kk: v[kk] for kk in ("success_rate", "recovery_steps_median",
-                                                                          "seen_in_training")}
+    print(json.dumps({"growth": growth, "regen": {k: {kk: v[kk] for kk in v if "curve" not in kk}
                                                   for k, v in regen.items()}}, indent=1))
 
 

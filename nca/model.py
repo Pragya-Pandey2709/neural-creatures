@@ -62,9 +62,13 @@ def hash_fire_mask(h: int, w: int, step: int, seed: int, fire_rate: float = FIRE
 
 
 class NCA(nn.Module):
-    def __init__(self, channels: int = CHANNELS, hidden: int = HIDDEN, fire_rate: float = FIRE_RATE):
+    def __init__(self, channels: int = CHANNELS, hidden: int = HIDDEN, fire_rate: float = FIRE_RATE,
+                 genome_dim: int = 0):
         super().__init__()
         self.channels = channels
+        # Every cell carries the same genome vector, appended to its perception
+        # (like DNA: identical in every cell, read differently by context).
+        self.genome_dim = genome_dim
         self.hidden = hidden
         self.fire_rate = fire_rate
         filt = torch.from_numpy(FILTERS)  # (F, 3, 3)
@@ -73,7 +77,7 @@ class NCA(nn.Module):
         self.register_buffer("kernel", kernel)
         # Per-cell MLP as Linear layers on channels-last tensors (same maths as
         # 1x1 convs, but about 2x faster to backpropagate on Apple MPS).
-        self.w1 = nn.Linear(channels * N_FILTERS, hidden)
+        self.w1 = nn.Linear(channels * N_FILTERS + genome_dim, hidden)
         self.w2 = nn.Linear(hidden, channels, bias=False)
         # "Do nothing" initial behaviour: training starts from a stable rule.
         nn.init.zeros_(self.w2.weight)
@@ -85,9 +89,13 @@ class NCA(nn.Module):
     def alive(x: torch.Tensor) -> torch.Tensor:
         return F.max_pool2d(x[:, ALPHA : ALPHA + 1], 3, stride=1, padding=1) > ALIVE_THRESHOLD
 
-    def forward(self, x: torch.Tensor, fire_mask: torch.Tensor | None = None) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, fire_mask: torch.Tensor | None = None,
+                genome: torch.Tensor | None = None) -> torch.Tensor:
         pre = self.alive(x)
         p = self.perceive(x).permute(0, 2, 3, 1)
+        if self.genome_dim:
+            b, h, w, _ = p.shape
+            p = torch.cat([p, genome[:, None, None, :].expand(b, h, w, self.genome_dim)], dim=-1)
         dx = self.w2(F.relu(self.w1(p))).permute(0, 3, 1, 2)
         if fire_mask is None:
             fire_mask = (torch.rand_like(x[:, :1]) < self.fire_rate).to(x.dtype)

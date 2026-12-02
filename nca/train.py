@@ -22,6 +22,7 @@ import torch
 from torch.utils.checkpoint import checkpoint
 
 from .model import NCA, seed_state
+from .plastic import PlasticNCA
 from .targets import padded_target
 
 
@@ -39,16 +40,26 @@ def circle_damage(x: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
     return x * keep[:, None]
 
 
-def run(model: NCA, x: torch.Tensor, steps: int, grad_ckpt: bool) -> torch.Tensor:
+def run(model: NCA, x: torch.Tensor, steps: int, grad_ckpt: bool, genome: torch.Tensor | None = None,
+        p: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """Unroll `steps` updates. `p` carries plastic synapses for PlasticNCA (else None)."""
+    plastic = isinstance(model, PlasticNCA)
     for _ in range(steps):
         mask = (torch.rand_like(x[:, :1]) < model.fire_rate).to(x.dtype)
-        x = checkpoint(model, x, mask, use_reentrant=False) if grad_ckpt else model(x, mask)
-    return x
+        a = (x, mask, genome, p) if plastic else (x, mask, genome)
+        y = checkpoint(model, *a, use_reentrant=False) if grad_ckpt else model(*a)
+        x, p = y if plastic else (y, None)
+    return x, p
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", default="axolotl")
+    ap.add_argument("--targets", default="axolotl", help="comma-separated creature names")
+    ap.add_argument("--arch", default="nca", choices=["nca", "plastic", "static"],
+                    help="nca = milestone-1 rule; plastic = Hebbian synapses; static = same net, plasticity off")
+    ap.add_argument("--genome-dim", type=int, default=0, help="0 = single creature, no genome")
+    ap.add_argument("--genome-noise", type=float, default=0.0,
+                    help="std of noise added to genomes in training, so nearby genomes stay viable")
     ap.add_argument("--out", default="checkpoints/axolotl")
     ap.add_argument("--grid", type=int, default=48)
     ap.add_argument("--size", type=int, default=32, help="target creature size in cells")
@@ -72,20 +83,40 @@ def main() -> None:
     gen = torch.Generator().manual_seed(args.seed)
     np_rng = np.random.default_rng(args.seed)
 
-    target = torch.from_numpy(padded_target(args.target, args.grid, args.size)).to(dev)[None]
-    model = NCA().to(dev)
-    opt = torch.optim.Adam(model.parameters(), lr=args.lr)
+    names = args.targets.split(",")
+    targets = torch.from_numpy(np.stack([padded_target(n, args.grid, args.size) for n in names])).to(dev)
+    if args.arch == "nca":
+        model = NCA(genome_dim=args.genome_dim).to(dev)
+    else:
+        model = PlasticNCA(genome_dim=args.genome_dim, plastic=args.arch == "plastic").to(dev)
+    params = [q for n, q in model.named_parameters()
+              if args.arch != "static" or n not in ("abcd", "eta")]  # unused when plasticity is off
+    genomes = None
+    if args.genome_dim:
+        # One learned genome per species, trained jointly with the shared rule.
+        genomes = torch.nn.Parameter(torch.randn(len(names), args.genome_dim, device=dev) * 0.5)
+        params.append(genomes)
+    opt = torch.optim.Adam(params, lr=args.lr)
+    # Each pool slot belongs to one species for the whole run.
+    species = torch.arange(args.pool) % len(names)
     sched = torch.optim.lr_scheduler.MultiStepLR(opt, [args.iters // 3], 0.1)
     pool = seed_state(args.pool, args.grid)  # pool lives on CPU (~270 MB)
+    # Plastic synapses are part of each pooled creature's state (fp16 to save RAM).
+    pool_p = (torch.zeros(args.pool, args.grid, args.grid, model.channels, model.k, dtype=torch.float16)
+              if args.arch == "plastic" else None)
     start, log = 0, []
 
     ck = out / "ckpt.pt"
     if ck.exists():
         s = torch.load(ck, map_location="cpu", weights_only=False)
         model.load_state_dict(s["model"])
+        if genomes is not None:
+            genomes.data.copy_(s["genomes"].to(dev))
         opt.load_state_dict(s["opt"])
         sched.load_state_dict(s["sched"])
         pool = s["pool"].float()
+        if pool_p is not None:
+            pool_p = s["pool_p"]
         start, log = s["iter"], s["log"]
         gen.set_state(s["gen"])
         np_rng.bit_generator.state = s["np_rng"]
@@ -97,37 +128,53 @@ def main() -> None:
         torch.save(
             {
                 "model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
-                "pool": pool.half(), "iter": i, "log": log, "gen": gen.get_state(),
+                "genomes": None if genomes is None else genomes.detach().cpu(), "names": names,
+                "pool": pool.half(), "pool_p": pool_p, "iter": i, "log": log, "gen": gen.get_state(),
                 "np_rng": np_rng.bit_generator.state, "torch_rng": torch.get_rng_state(), "args": vars(args),
             },
             tmp,
         )
         tmp.replace(ck)
         torch.save(model.state_dict(), out / "model.pt")
+        if genomes is not None:
+            torch.save({"names": names, "genomes": genomes.detach().cpu()}, out / "genomes.pt")
         (out / "log.json").write_text(json.dumps(log))
 
     t0 = time.time()
     for i in range(start, args.iters):
         idx = np_rng.choice(args.pool, args.batch, replace=False)
         x = pool[idx].to(dev)
+        target = targets[species[idx].to(dev)]
         with torch.no_grad():
             per = ((x[:, :4] - target) ** 2).mean(dim=(1, 2, 3))
             order = per.argsort(descending=True).cpu()
-        idx, x = idx[order.numpy()], x[order.to(dev)]
+        idx, x, target = idx[order.numpy()], x[order.to(dev)], target[order.to(dev)]
+        g = None
+        if genomes is not None:
+            g = genomes[species[idx].to(dev)]
+            if args.genome_noise:
+                g = g + torch.randn_like(g) * args.genome_noise
         x[:1] = seed_state(1, args.grid, device=dev)
         if args.damage:
             x[-args.damage :] = circle_damage(x[-args.damage :], gen)
+        p = None
+        if pool_p is not None:
+            p = pool_p[idx].to(dev).float()
+            p[:1] = 0
+            p = p * (x.abs().sum(1) > 0)[..., None, None]  # wounded or empty cells lose their synapses
 
         steps = int(np_rng.integers(args.min_steps, args.max_steps + 1))
-        x = run(model, x, steps, grad_ckpt=args.grad_ckpt)
+        x, p = run(model, x, steps, grad_ckpt=args.grad_ckpt, genome=g, p=p)
         loss = ((x[:, :4] - target) ** 2).mean()
         opt.zero_grad()
         loss.backward()
-        for p in model.parameters():
-            p.grad /= p.grad.norm() + 1e-8
+        for q in params:
+            q.grad /= q.grad.norm() + 1e-8
         opt.step()
         sched.step()
         pool[idx] = x.detach().cpu()
+        if pool_p is not None:
+            pool_p[idx] = p.detach().half().cpu()
 
         log.append(loss.item())
         if i % 50 == 0 or i == args.iters - 1:

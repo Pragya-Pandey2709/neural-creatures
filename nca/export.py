@@ -1,8 +1,9 @@
 """Export trained weights for the browser: <name>.json (metadata) + <name>.bin.
 
-The .bin is little-endian float32: w1 [HID][CH*NF], b1 [HID], w2 [CH][HID],
-which is the layout web/nca.wgsl indexes. Also writes a seed-grown preview of
-the target so the page can show "goal vs live" without Python.
+The .bin is little-endian float32: w1 [HID][CH*NF + G], b1 [HID], w2 [CH][HID],
+which is the layout web/nca.wgsl indexes. Plastic models (web/nca_plastic.wgsl)
+store w1, b1, wz [K][HID], w2 [CH][K], hebb [5][CH][K] instead. Species genomes (if any) go in the
+JSON.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import numpy as np
 import torch
 
 from .model import ALIVE_THRESHOLD, CHANNELS, FILTERS, FIRE_RATE, HIDDEN, N_FILTERS, NCA
+from .plastic import PlasticNCA
 
 
 def export(model: NCA, out_dir: Path, name: str, grid: int, extra: dict | None = None) -> None:
@@ -22,8 +24,16 @@ def export(model: NCA, out_dir: Path, name: str, grid: int, extra: dict | None =
     parts = {
         "w1": model.w1.weight.detach().cpu().numpy(),
         "b1": model.w1.bias.detach().cpu().numpy(),
-        "w2": model.w2.weight.detach().cpu().numpy(),
     }
+    arch = "nca"
+    if isinstance(model, PlasticNCA):
+        arch = "plastic" if model.plastic else "static"
+        parts["wz"] = model.wz.weight.detach().cpu().numpy()  # [K][HID]
+        parts["w2"] = model.w2.weight.detach().cpu().numpy()  # [CH][K]
+        # hebb = [A, B, C, D, sigmoid(eta)], each [CH][K]
+        parts["hebb"] = torch.cat([model.abcd, torch.sigmoid(model.eta)[None]]).detach().cpu().numpy()
+    else:
+        parts["w2"] = model.w2.weight.detach().cpu().numpy()  # [CH][HID]
     offsets, chunks, pos = {}, [], 0
     for k, v in parts.items():
         flat = np.ascontiguousarray(v, dtype="<f4").ravel()
@@ -35,6 +45,9 @@ def export(model: NCA, out_dir: Path, name: str, grid: int, extra: dict | None =
         "name": name,
         "channels": model.channels,
         "hidden": model.hidden,
+        "genome_dim": model.genome_dim,
+        "arch": arch,
+        "k": getattr(model, "k", 0),
         "n_filters": N_FILTERS,
         "filters": FILTERS.tolist(),
         "fire_rate": model.fire_rate,
@@ -47,10 +60,25 @@ def export(model: NCA, out_dir: Path, name: str, grid: int, extra: dict | None =
     (out_dir / f"{name}.json").write_text(json.dumps(meta, indent=1))
 
 
-def load(path: Path) -> NCA:
-    m = NCA(CHANNELS, HIDDEN, FIRE_RATE)
-    m.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+def load(path: Path, arch: str | None = None) -> NCA:
+    """Load a state dict; the architecture is inferred (plastic vs static must be given)."""
+    sd = torch.load(path, map_location="cpu", weights_only=True)
+    genome_dim = sd["w1.weight"].shape[1] - CHANNELS * N_FILTERS
+    if "abcd" in sd:
+        m = PlasticNCA(CHANNELS, HIDDEN, FIRE_RATE, genome_dim=genome_dim, plastic=arch != "static")
+    else:
+        m = NCA(CHANNELS, HIDDEN, FIRE_RATE, genome_dim=genome_dim)
+    m.load_state_dict(sd)
     return m.eval()
+
+
+def load_genomes(model_path: Path) -> dict | None:
+    """Species genomes saved next to model.pt by multi-creature training."""
+    p = model_path.parent / "genomes.pt"
+    if not p.exists():
+        return None
+    g = torch.load(p, map_location="cpu", weights_only=True)
+    return {n: v.tolist() for n, v in zip(g["names"], g["genomes"])}
 
 
 def main() -> None:
@@ -59,8 +87,10 @@ def main() -> None:
     ap.add_argument("--name", default="axolotl")
     ap.add_argument("--grid", type=int, default=48)
     ap.add_argument("--out", default="web/models")
+    ap.add_argument("--arch", default=None, help="'static' for a plastic-architecture control run")
     a = ap.parse_args()
-    export(load(Path(a.ckpt)), Path(a.out), a.name, a.grid)
+    genomes = load_genomes(Path(a.ckpt))
+    export(load(Path(a.ckpt), a.arch), Path(a.out), a.name, a.grid, {"genomes": genomes} if genomes else None)
     print(f"wrote {a.out}/{a.name}.json/.bin")
 
 

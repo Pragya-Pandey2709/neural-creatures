@@ -109,3 +109,20 @@ def test_target_shapes_and_premultiplied():
     assert t.shape == (4, 48, 48)
     assert (t[:3] <= t[3:4] + 1e-6).all()  # premultiplied colour never exceeds alpha
     assert t[3].max() > 0.99 and t[3, 0, 0] == 0
+
+
+def test_genome_changes_behaviour_and_matches_shader_layout(tmp_path):
+    """The genome is appended after the 64 perception inputs (shader order)."""
+    model = random_model(1, genome_dim=8)
+    x = start_state(16)
+    g1, g2 = torch.zeros(1, 8), torch.ones(1, 8)
+    a = reference_run(model, x, 3, 7, genome=g1)
+    b = reference_run(model, x, 3, 7, genome=g2)
+    assert not torch.allclose(a, b)
+
+    export(model, tmp_path, "m", 16)
+    meta = json.loads((tmp_path / "m.json").read_text())
+    assert meta["genome_dim"] == 8
+    wts = np.frombuffer((tmp_path / "m.bin").read_bytes(), dtype="<f4")
+    w1 = wts[meta["offsets"]["w1"][0] : meta["offsets"]["w1"][1]].reshape(meta["hidden"], 16 * 4 + 8)
+    assert np.allclose(w1[:, 64:], model.w1.weight.detach().numpy()[:, 64:])

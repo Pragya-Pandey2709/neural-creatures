@@ -7,8 +7,9 @@ struct View {
   cursor: vec2<f32>,     // in cell units, negative = hidden
   brush: f32,            // brush radius in cell units
   time: f32,
-  mode: u32,             // 0 = creature, 1 = alpha (life) field
-  _pad: u32,
+  mode: u32,             // 0 = creature, 1 = alpha (life) field, 2 = morphogens
+  morph: u32,            // first of the 3 hidden channels shown in mode 2
+  morph_scale: vec4<f32>, // 1 / typical |value| of each shown channel (from JS)
 };
 
 @group(0) @binding(0) var<storage, read> state: array<f32>;
@@ -23,6 +24,25 @@ fn vs(@builtin(vertex_index) i: u32) -> VOut {
   o.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
   o.uv = vec2<f32>(p.x, 1.0 - p.y);
   return o;
+}
+
+fn chan(x: i32, y: i32, c: u32) -> f32 {
+  if (x < 0 || y < 0 || x >= i32(W) || y >= i32(H)) { return 0.0; }
+  return state[(u32(y) * W + u32(x)) * CH + c];
+}
+
+// Bilinear sample of three hidden channels starting at c0.
+fn morph3(c: vec2<f32>, c0: u32) -> vec3<f32> {
+  let q = c - 0.5;
+  let i = vec2<i32>(floor(q));
+  let f = fract(q);
+  var res = vec3<f32>(0.0);
+  for (var k = 0u; k < 3u; k++) {
+    let a = mix(chan(i.x, i.y, c0 + k), chan(i.x + 1, i.y, c0 + k), f.x);
+    let b = mix(chan(i.x, i.y + 1, c0 + k), chan(i.x + 1, i.y + 1, c0 + k), f.x);
+    res[k] = mix(a, b, f.y);
+  }
+  return res;
 }
 
 fn texel(x: i32, y: i32) -> vec4<f32> {
@@ -48,7 +68,8 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
 
   // Petri-dish background: deep blue-black with a soft vignette.
   let d = length(in.uv - 0.5);
-  var col = mix(vec3<f32>(0.035, 0.045, 0.075), vec3<f32>(0.008, 0.01, 0.02), smoothstep(0.1, 0.75, d));
+  let bg = mix(vec3<f32>(0.035, 0.045, 0.075), vec3<f32>(0.008, 0.01, 0.02), smoothstep(0.1, 0.75, d));
+  var col = bg;
 
   // Bioluminescent halo: wide blur of the creature's own colour.
   var glow = vec4<f32>(0.0);
@@ -59,8 +80,25 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
   glow /= 12.0;
   col += glow.rgb * 0.55;
 
-  if (view.mode == 1u) {
-    // Life field: alpha as a heat map, dashed contour at the alive threshold.
+  if (view.mode == 2u) {
+    // Morphogens: three hidden channels as glowing chemical fields, with
+    // iso-concentration contours (the look of a reaction-diffusion pattern).
+    let m = clamp(morph3(c, view.morph) * view.morph_scale.xyz, vec3<f32>(-1.5), vec3<f32>(1.5));
+    let inside = smoothstep(0.02, 0.3, cell.a + 0.15 * length(m));
+    let mag = vec3<f32>(1.0, 0.25, 0.65);
+    let cya = vec3<f32>(0.2, 0.9, 1.0);
+    let yel = vec3<f32>(1.0, 0.85, 0.25);
+    // Hue from the mix of the three chemicals, brightness from their total,
+    // so strong overlaps stay coloured instead of clipping to white.
+    let am = abs(m);
+    let total = am.x + am.y + am.z;
+    var field = (mag * am.x + cya * am.y + yel * am.z) / max(total, 1e-3) * (1.0 - exp(-total * 0.9));
+    let iso = (1.0 - smoothstep(0.0, 0.08, abs(fract(m.x * 4.0 + 0.5) - 0.5))) +
+              (1.0 - smoothstep(0.0, 0.08, abs(fract(m.y * 4.0 + 0.5) - 0.5)));
+    field += vec3<f32>(0.6) * iso * 0.25;
+    col = bg * 0.8 + field * inside;
+  } else if (view.mode == 1u) {
+    // Life field: alpha (the "alive" channel) as a heat map.
     let a = cell.a;
     let heat = mix(vec3<f32>(0.05, 0.1, 0.35), vec3<f32>(0.3, 0.95, 0.85), a);
     col = mix(col, heat, smoothstep(0.0, 0.05, a) * 0.9);

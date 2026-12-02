@@ -30,14 +30,36 @@ async function main() {
   const device = await adapter.requestDevice();
   device.lost.then((info) => showFallback(`The GPU device was lost (${info.message}). Reload to restart.`));
 
-  const [meta, weights, update, life, brush, render] = await Promise.all([
+  const [meta, weights, update, life, brush, render, updatePlastic, lifePlastic] = await Promise.all([
     fetch(`models/${modelName}.json`).then((r) => r.json()),
     fetch(`models/${modelName}.bin`).then((r) => r.arrayBuffer()),
     loadText('nca.wgsl'), loadText('life.wgsl'), loadText('brush.wgsl'), loadText('render.wgsl'),
+    loadText('nca_plastic.wgsl'), loadText('life_plastic.wgsl'),
   ]);
-  const eng = new NCAEngine(device, { meta, weights: new Float32Array(weights) }, { update, life, brush },
+  const eng = new NCAEngine(device, { meta, weights: new Float32Array(weights) },
+    { update, life, brush, updatePlastic, lifePlastic },
     { seed: (Math.random() * 2 ** 32) >>> 0 });
-  eng.reset();
+  // Genome models: one button per species; picking one sets the genome every
+  // cell reads and plants a fresh seed.
+  const species = meta.genomes ? Object.keys(meta.genomes) : [];
+  const pickSpecies = (name) => {
+    eng.setGenome(meta.genomes[name]);
+    eng.reset();
+    for (const b of document.querySelectorAll('#speciesBtns button')) b.setAttribute('aria-pressed', String(b.dataset.name === name));
+  };
+  if (species.length) {
+    $('speciesSel').hidden = false;
+    for (const name of species) {
+      const b = document.createElement('button');
+      b.textContent = name[0].toUpperCase() + name.slice(1);
+      b.dataset.name = name;
+      b.onclick = () => pickSpecies(name);
+      $('speciesBtns').append(b);
+    }
+    pickSpecies(params.get('species') && meta.genomes[params.get('species')] ? params.get('species') : species[0]);
+  } else {
+    eng.reset();
+  }
 
   // Render pipeline reads the engine's state buffer directly.
   const ctx = canvas.getContext('webgpu');
@@ -50,7 +72,7 @@ async function main() {
     fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] },
     primitive: { topology: 'triangle-list' },
   });
-  const viewBuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const viewBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const bg = device.createBindGroup({
     layout: pipe.getBindGroupLayout(0),
     entries: [{ binding: 0, resource: { buffer: eng.stateBuf } }, { binding: 1, resource: { buffer: viewBuf } }],
@@ -61,6 +83,8 @@ async function main() {
     speed: 2,
     brush: 4,
     mode: 0,
+    morph: 4,
+    morphScale: [1, 1, 1],
     cursor: [-1, -1],
     pendingSteps: 0,
   };
@@ -86,17 +110,20 @@ async function main() {
   $('reset').onclick = () => eng.reset();
   $('speed').oninput = (e) => { ui.speed = +e.target.value; $('speedOut').textContent = ui.speed; };
   $('brush').oninput = (e) => { ui.brush = +e.target.value; $('brushOut').textContent = ui.brush; };
-  for (const r of document.querySelectorAll('input[name=mode]')) r.onchange = (e) => { ui.mode = +e.target.value; };
+  const setMode = (m) => {
+    ui.mode = m;
+    document.querySelector(`input[name=mode][value="${m}"]`).checked = true;
+    $('morphSel').hidden = m !== 2;
+  };
+  for (const r of document.querySelectorAll('input[name=mode]')) r.onchange = (e) => setMode(+e.target.value);
+  $('morph').onchange = (e) => { ui.morph = +e.target.value; };
   $('aboutBtn').onclick = () => $('about').showModal();
   addEventListener('keydown', (e) => {
     if (e.target.closest?.('input, dialog')) return;
     if (e.key === ' ') { e.preventDefault(); setRunning(!ui.running); }
     else if (e.key === '.') { setRunning(false); ui.pendingSteps++; }
     else if (e.key === 'r' || e.key === 'R') eng.reset();
-    else if (e.key === 'v' || e.key === 'V') {
-      ui.mode = 1 - ui.mode;
-      document.querySelector(`input[name=mode][value="${ui.mode}"]`).checked = true;
-    }
+    else if (e.key === 'v' || e.key === 'V') setMode((ui.mode + 1) % 3);
   });
 
   // ---- pointer: drag = wound, shift-click / long-press = new seed ----
@@ -140,7 +167,18 @@ async function main() {
     reading = true;
     const s = await eng.readState();
     let alive = 0;
-    for (let i = 3; i < s.length; i += eng.CH) if (s[i] > 0.1) alive++;
+    const mags = [[], [], []];
+    for (let i = 0; i < s.length; i += eng.CH) {
+      if (s[i + 3] <= 0.1) continue;
+      alive++;
+      for (let k = 0; k < 3; k++) mags[k].push(Math.abs(s[i + ui.morph + k]));
+    }
+    // Normalise each shown morphogen by its 90th-percentile magnitude.
+    ui.morphScale = mags.map((m) => {
+      if (!m.length) return 1;
+      m.sort((a, b) => a - b);
+      return 1 / Math.max(m[Math.floor(m.length * 0.9)], 1e-3);
+    });
     $('stAlive').textContent = alive;
     const now = performance.now();
     $('stRate').textContent = Math.round(((eng.stepCount - lastSteps) * 1000) / (now - lastT));
@@ -155,9 +193,10 @@ async function main() {
     else if (ui.pendingSteps) { eng.step(ui.pendingSteps); ui.pendingSteps = 0; }
     $('stStep').textContent = eng.stepCount;
 
-    const v = new ArrayBuffer(32);
+    const v = new ArrayBuffer(48);
     new Float32Array(v, 0, 6).set([canvas.width, canvas.height, ui.cursor[0], ui.cursor[1], ui.brush, (performance.now() - t0) / 1000]);
-    new Uint32Array(v, 24, 2).set([ui.mode, 0]);
+    new Uint32Array(v, 24, 2).set([ui.mode, ui.morph]);
+    new Float32Array(v, 32, 4).set([...ui.morphScale, 0]);
     device.queue.writeBuffer(viewBuf, 0, v);
     const enc = device.createCommandEncoder();
     const pass = enc.beginRenderPass({

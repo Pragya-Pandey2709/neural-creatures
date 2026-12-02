@@ -16,7 +16,8 @@ export class NCAEngine {
   /**
    * @param {GPUDevice} device
    * @param {{meta: object, weights: Float32Array}} model  exported by nca/export.py
-   * @param {{update: string, life: string, brush: string}} shaders  WGSL sources
+   * @param {{update: string, life: string, brush: string, updatePlastic?: string, lifePlastic?: string}} shaders
+   *   WGSL sources; the *Plastic pair is needed for arch "plastic" / "static" models.
    */
   constructor(device, model, shaders, { width, height, seed = 1 } = {}) {
     const m = model.meta;
@@ -27,7 +28,18 @@ export class NCAEngine {
     this.H = height ?? m.grid;
     this.seed = seed >>> 0;
     this.stepCount = 0;
-    const consts = { CH: this.CH, HID: m.hidden, NF: m.n_filters, W: this.W, H: this.H };
+    this.GD = m.genome_dim ?? 0;
+    this.arch = m.arch ?? 'nca';
+    this.plastic = this.arch !== 'nca';  // plastic or static: both carry per-cell P buffers
+    this.K = m.k ?? 0;
+    const o = m.offsets;
+    const consts = { CH: this.CH, HID: m.hidden, NF: m.n_filters, GD: this.GD, W: this.W, H: this.H };
+    if (this.plastic) {
+      Object.assign(consts, {
+        K: this.K, PLASTIC: this.arch === 'plastic' ? 1 : 0,
+        O_W1: o.w1[0], O_B1: o.b1[0], O_WZ: o.wz[0], O_W2: o.w2[0], O_HEBB: o.hebb[0],
+      });
+    }
 
     const cells = this.W * this.H;
     const S = GPUBufferUsage.STORAGE;
@@ -38,6 +50,7 @@ export class NCAEngine {
     this.preBuf = device.createBuffer({ size: cells * 4, usage: S });
     this.paramBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | CD });
     this.brushBuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | CD });
+    this.genomeBuf = device.createBuffer({ size: Math.max(this.GD, 1) * 4, usage: S | CD });
 
     const mk = (arr) => {
       const b = device.createBuffer({ size: arr.byteLength, usage: S | CD });
@@ -45,35 +58,60 @@ export class NCAEngine {
       return b;
     };
     const w = model.weights;
-    const o = m.offsets;
-    this.w1 = mk(w.subarray(o.w1[0], o.w1[1]));
-    this.b1 = mk(w.subarray(o.b1[0], o.b1[1]));
-    this.w2 = mk(w.subarray(o.w2[0], o.w2[1]));
+    if (this.plastic) {
+      this.wts = mk(w);
+      this.plastBuf = device.createBuffer({ size: cells * this.CH * this.K * 4, usage: S | CD | CS });
+      this.nextPlastBuf = device.createBuffer({ size: cells * this.CH * this.K * 4, usage: S });
+    } else {
+      this.w1 = mk(w.subarray(o.w1[0], o.w1[1]));
+      this.b1 = mk(w.subarray(o.b1[0], o.b1[1]));
+      this.w2 = mk(w.subarray(o.w2[0], o.w2[1]));
+    }
 
-    const pipe = (src, entry) => device.createComputePipeline({
+    const pipe = (src, entry, c = consts) => device.createComputePipeline({
       layout: 'auto',
-      compute: { module: device.createShaderModule({ code: shaderDefines(src, consts) }), entryPoint: entry },
+      compute: { module: device.createShaderModule({ code: shaderDefines(src, c) }), entryPoint: entry },
     });
-    this.updatePipe = pipe(shaders.update, 'update');
-    this.lifePipe = pipe(shaders.life, 'life');
+    this.updatePipe = pipe(this.plastic ? shaders.updatePlastic : shaders.update, 'update');
+    this.lifePipe = pipe(this.plastic ? shaders.lifePlastic : shaders.life, 'life');
     this.brushPipe = pipe(shaders.brush, 'brush_main');
+    // Erasing also wipes the plastic synapses: same brush, compiled for a CH*K stride.
+    if (this.plastic) this.brushPlastPipe = pipe(shaders.brush, 'brush_main', { ...consts, CH: this.CH * this.K });
 
     const bg = (p, bufs) => device.createBindGroup({
       layout: p.getBindGroupLayout(0),
       entries: bufs.map(([binding, buffer]) => ({ binding, resource: { buffer } })),
     });
-    this.updateBG = bg(this.updatePipe, [
-      [0, this.stateBuf], [1, this.nextBuf], [2, this.w1], [3, this.b1], [4, this.w2],
-      [5, this.paramBuf], [6, this.preBuf],
-    ]);
-    this.lifeBG = bg(this.lifePipe, [[0, this.stateBuf], [1, this.nextBuf], [2, this.preBuf]]);
+    if (this.plastic) {
+      this.updateBG = bg(this.updatePipe, [
+        [0, this.stateBuf], [1, this.nextBuf], [2, this.wts], [3, this.paramBuf], [4, this.preBuf],
+        [5, this.genomeBuf], [6, this.plastBuf], [7, this.nextPlastBuf],
+      ]);
+      this.lifeBG = bg(this.lifePipe, [
+        [0, this.stateBuf], [1, this.nextBuf], [2, this.preBuf], [3, this.plastBuf], [4, this.nextPlastBuf],
+      ]);
+      this.brushPlastBG = bg(this.brushPlastPipe, [[0, this.plastBuf], [1, this.brushBuf]]);
+    } else {
+      this.updateBG = bg(this.updatePipe, [
+        [0, this.stateBuf], [1, this.nextBuf], [2, this.w1], [3, this.b1], [4, this.w2],
+        [5, this.paramBuf], [6, this.preBuf], [7, this.genomeBuf],
+      ]);
+      this.lifeBG = bg(this.lifePipe, [[0, this.stateBuf], [1, this.nextBuf], [2, this.preBuf]]);
+    }
     this.brushBG = bg(this.brushPipe, [[0, this.stateBuf], [1, this.brushBuf]]);
     this.fireThreshold = Math.floor(m.fire_rate * 4294967296);
+  }
+
+  /** Set the genome every cell reads (array of genome_dim numbers). */
+  setGenome(g) {
+    if (this.GD) this.device.queue.writeBuffer(this.genomeBuf, 0, new Float32Array(g));
+    this.genome = Array.from(g);
   }
 
   /** Clear the dish and plant one seed cell (alpha + hidden channels = 1). */
   reset(x = this.W >> 1, y = this.H >> 1) {
     this.device.queue.writeBuffer(this.stateBuf, 0, new Float32Array(this.W * this.H * this.CH));
+    if (this.plastic) this.device.queue.writeBuffer(this.plastBuf, 0, new Float32Array(this.W * this.H * this.CH * this.K));
     this.plantSeed(x, y);
     this.stepCount = 0;
   }
@@ -84,8 +122,9 @@ export class NCAEngine {
     this.device.queue.writeBuffer(this.stateBuf, (y * this.W + x) * this.CH * 4, v);
   }
 
-  setState(arr) {
+  setState(arr, plast = null) {
     this.device.queue.writeBuffer(this.stateBuf, 0, arr);
+    if (this.plastic) this.device.queue.writeBuffer(this.plastBuf, 0, plast ?? new Float32Array(this.W * this.H * this.CH * this.K));
   }
 
   /** Run n NCA steps. Each step = update pass + life pass. */
@@ -124,16 +163,21 @@ export class NCAEngine {
     pass.setPipeline(this.brushPipe);
     pass.setBindGroup(0, this.brushBG);
     pass.dispatchWorkgroups(Math.ceil(this.W / WG), Math.ceil(this.H / WG));
+    if (this.plastic && mode === 0) {
+      pass.setPipeline(this.brushPlastPipe);
+      pass.setBindGroup(0, this.brushPlastBG);
+      pass.dispatchWorkgroups(Math.ceil(this.W / WG), Math.ceil(this.H / WG));
+    }
     pass.end();
     this.device.queue.submit([enc.finish()]);
   }
 
-  /** Copy the full state back to the CPU ([H][W][CH] float32). */
-  async readState() {
-    const size = this.W * this.H * this.CH * 4;
+  /** Copy a buffer (default: the state, [H][W][CH] float32) back to the CPU. */
+  async readState(buf = this.stateBuf) {
+    const size = buf.size;
     const rb = this.device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     const enc = this.device.createCommandEncoder();
-    enc.copyBufferToBuffer(this.stateBuf, 0, rb, 0, size);
+    enc.copyBufferToBuffer(buf, 0, rb, 0, size);
     this.device.queue.submit([enc.finish()]);
     await rb.mapAsync(GPUMapMode.READ);
     const out = new Float32Array(rb.getMappedRange().slice(0));

@@ -7,9 +7,9 @@
 <body>
 <h1>WGSL vs PyTorch parity</h1>
 <p id="status">running…</p>
-<table id="t"><tr><th>steps</th><th>max |err|</th><th>alive cells</th><th>result</th></tr></table>
+<table id="t"><tr><th>case</th><th>steps</th><th>max |err|</th><th>alive cells</th><th>result</th></tr></table>
 <script type="module">
-import { runParity, TOL } from './parity-core.js';
+import { runParity, TOL, CASES } from './parity-core.js';
 const status = document.getElementById('status');
 try {
   const adapter = await navigator.gpu?.requestAdapter();
@@ -19,10 +19,11 @@ try {
     const r = await fetch('../' + p);
     return kind === 'json' ? r.json() : kind === 'text' ? r.text() : r.arrayBuffer();
   };
-  const res = await runParity(device, load);
+  const res = [];
+  for (const c of CASES) res.push(...await runParity(device, load, c));
   for (const r of res) {
     document.getElementById('t').insertAdjacentHTML('beforeend',
-      `<tr><td>${r.steps}</td><td>${r.maxErr.toExponential(2)}</td><td>${r.alive}</td><td class="${r.pass ? 'ok' : 'bad'}">${r.pass ? 'PASS' : 'FAIL'}</td></tr>`);
+      `<tr><td>${r.case}</td><td>${r.steps}</td><td>${r.maxErr.toExponential(2)}</td><td>${r.alive}</td><td class="${r.pass ? 'ok' : 'bad'}">${r.pass ? 'PASS' : 'FAIL'}</td></tr>`);
   }
   const all = res.every(r => r.pass);
   status.textContent = `${all ? 'PASS' : 'FAIL'} (tolerance ${TOL})`;

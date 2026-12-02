@@ -3,7 +3,7 @@
 //   life:   alive masking (pre flag + post from next)       (next -> state)
 // (life.wgsl holds the second pass.)
 // Mirrors nca/model.py NCA.forward with hash_fire_mask. Constants are
-// substituted by JS before compilation: CH, HID, NF, W, H.
+// substituted by JS before compilation: CH, HID, NF, GD (genome length), W, H.
 
 struct Params {
   step: u32,
@@ -19,6 +19,7 @@ struct Params {
 @group(0) @binding(4) var<storage, read> w2: array<f32>;          // [CH][HID]
 @group(0) @binding(5) var<uniform> params: Params;
 @group(0) @binding(6) var<storage, read_write> pre: array<u32>;   // [H][W] alive before update
+@group(0) @binding(7) var<storage, read> genome: array<f32>;      // [max(GD,1)], same for every cell
 
 const ALPHA: u32 = 3u;
 const ALIVE: f32 = 0.1;
@@ -48,8 +49,9 @@ fn update(@builtin(global_invocation_id) gid: vec3<u32>) {
   let x = i32(gid.x); let y = i32(gid.y);
   let base = (gid.y * W + gid.x) * CH;
 
-  // Perception: for each channel, identity, sobel-x, sobel-y, laplacian.
-  var p: array<f32, CH * NF>;
+  // Perception: for each channel, identity, sobel-x, sobel-y, laplacian;
+  // then the genome, appended to every cell's input.
+  var p: array<f32, CH * NF + GD>;
   for (var c = 0u; c < CH; c++) {
     let a = cell(x - 1, y - 1, c); let b = cell(x, y - 1, c); let d = cell(x + 1, y - 1, c);
     let e = cell(x - 1, y, c);     let f = cell(x, y, c);     let g = cell(x + 1, y, c);
@@ -59,12 +61,13 @@ fn update(@builtin(global_invocation_id) gid: vec3<u32>) {
     p[c * NF + 2u] = ((h + 2.0 * i + j) - (a + 2.0 * b + d)) / 8.0;
     p[c * NF + 3u] = ((a + d + h + j) + 2.0 * (b + e + g + i) - 12.0 * f) / 16.0;
   }
+  for (var n = 0u; n < GD; n++) { p[CH * NF + n] = genome[n]; }
 
   var dx: array<f32, CH>;
   for (var k = 0u; k < HID; k++) {
     var s = b1[k];
-    let row = k * CH * NF;
-    for (var n = 0u; n < CH * NF; n++) { s += w1[row + n] * p[n]; }
+    let row = k * (CH * NF + GD);
+    for (var n = 0u; n < CH * NF + GD; n++) { s += w1[row + n] * p[n]; }
     s = max(s, 0.0);
     if (s > 0.0) {
       for (var c = 0u; c < CH; c++) { dx[c] += w2[c * HID + k] * s; }

@@ -86,15 +86,60 @@ Compute. The M1 GPU is shared with two other projects' local LLM jobs, and PyTor
   - Alive masking clears isolated cells.
   - The perception filters are correct.
   - A **NumPy transcription of the WGSL shader**, reading weights back from the exported `.bin`, matches PyTorch. This checks the shader's memory layout and maths on the CPU.
-- `web/test/parity.html` runs the **real WGSL shaders** on the GPU from a fixture state that PyTorch generated (`make fixture`), with the same hashed update mask, and compares after 1, 8, 32 and 64 steps. Result on the M1 (Chrome WebGPU): max abs error 4.3e-6 after 64 steps, against a tolerance of 1e-3.
+- `web/test/parity.html` runs the **real WGSL shaders** on the GPU from a fixture state that PyTorch generated (`make fixture`), with the same hashed update mask, and compares after 1, 8, 32 and 64 steps. Result on the M1 (Chromium WebGPU): max abs error 4.3e-6 after 64 steps with random weights and 7.3e-6 with the trained axolotl, against a tolerance of 1e-3.
   - It runs in a browser page rather than Node because the Node WebGPU package (Dawn bindings) is a 137 MB install. Moving it to a headless Node test is a possible later improvement.
 
 ### How results are measured (nca/evaluate.py)
-- **Success threshold TAU** = 2 × the 95th-percentile MSE of *intact* creatures at step 200. This rule is fixed in code before looking at any damage results, so it can't be tuned to flatter regeneration.
-- **Growth stability:** 64 seeds are grown for 2,000 steps. We report median and maximum MSE at checkpoints, plus the fraction still under TAU at every checkpoint after step 200.
-- **Regeneration:** 64 creatures grown for 300 steps are wounded and given 300 steps to recover. Wound types:
-  - circle: the training distribution;
+- **Relative error** = RGBA MSE ÷ the MSE of an empty canvas. 0 means perfect; 1 means nothing there. This makes numbers comparable across creatures.
+- **Growth and persistence:** 64 seeds are grown for 2,000 steps. We report relative error at checkpoints (median and worst). A creature counts as **stable** if its error never rises above 1.5× its own step-200 error, meaning no decay, explosion or death over the long run.
+- **Regeneration:** 64 creatures, grown for 300 steps, are wounded and given 300 steps to recover. Wound types:
+  - a circle: the training distribution;
   - half amputation (left, right, top or bottom half removed): never seen in training;
   - a straight 3-cell slash at a random angle: never seen in training.
 
-  We report the success rate and the median number of steps to recover.
+  Recovery is **paired per creature**: r(t) = (error just after wounding − error at t) ÷ (error just after wounding − error of the *same creature left unwounded* for t steps). Success means r ≥ 0.9 at the end: 90% of the damage the wound caused has been undone. Comparing against the unwounded twin means an intact creature's slow drift isn't counted against healing. Wounds that removed less than 10% of the living cells (e.g. a slash that missed) are excluded and counted.
+- **Translation-tolerant secondary metric:** the best match within ±4 cells of shift. It was added after inspecting failures on the final model: most "failed" circle wounds had regrown a complete axolotl about one cell off position. A circle through the trunk can split the creature into fragments, and regrowth re-centres on a surviving fragment. Both numbers are reported, and the strict one stays the headline.
+- **Why not a global threshold?** The first version called a creature healed once its error dropped below 2× the intact creatures' error. Tested on a half-trained checkpoint, that rule reported barely visible wounds as "healed in 5 steps", so it was replaced *before* evaluating the final model. Thresholds should be tied to the damage actually done.
+
+## Milestone 2 (in progress): genome and morphogens
+
+### The genome is an input to every cell
+- Each species gets a learned vector of 8 numbers, its **genome**, trained jointly with the shared rule. The genome is appended to *every* cell's 64 perception inputs, so the MLP sees 72 numbers.
+- Why this design: every cell in a real body carries the *same* DNA, and cells differ only in what they read from it given their surroundings. Here, every cell gets the same genome and differs only in what it perceives.
+- Compared with Goal-Guided NCA (which adds a goal encoding to the hidden state each step), a plain input vector is simpler to implement in the shader (8 more weights per hidden unit). It also makes **crossover and mutation trivially well defined** (milestone 4): mix or perturb 8 numbers.
+- **Genome noise during training** (optional `--genome-noise`): small Gaussian noise is added to each genome every iteration, so nearby genomes also grow viable creatures. Without it, a mutation could land somewhere the rule never saw and produce a blob.
+- Pool slots are assigned to species round-robin, and each slot keeps its species, so every species gets equal training without any extra randomness. With one species and `--genome-dim 0`, the code path and RNG use are identical to milestone 1.
+- New target creatures, all real regenerators and all drawn procedurally: **starfish** (regrows arms), **planarian** (a fragment regrows the whole worm), **hydra** (regrows its head).
+
+### The morphogen view
+- The *Morphogens* view renders three hidden channels at a time as magenta, cyan and yellow fields, with iso-concentration contours. This is a direct look at the signals the network invented.
+- Each channel is normalised by its 90th-percentile magnitude over living cells. This is computed from the periodic GPU readback, because raw hidden values range over orders of magnitude between channels.
+- Colour is hue = the mix of the three chemicals and brightness = their total (tone-mapped). Additive colour clipped to white wherever all three were strong.
+
+### Training compute for milestone 2
+Several species need roughly proportionally more iterations. `kaggle/build.py` bundles the training code into a self-contained private Kaggle notebook (free T4 GPU), so a multi-species run doesn't need the shared M1 GPU.
+
+## Milestone 3 (groundwork): Hebbian plasticity inside each cell
+
+### Where the plasticity lives
+Each cell's update network gets a small **plastic layer**:
+
+```
+h   = relu(W1 · [perception, genome] + b1)    fixed, 128 units
+pre = tanh(Wz · h)                            fixed, K = 16 units
+dx  = (W2 + P_cell) · pre                     P_cell: 16 × 16 plastic synapses, one matrix per cell
+P_cell += eta ⊙ (A ⊙ post·preᵀ + B ⊙ pre + C ⊙ post + D),   post = tanh(dx),   clipped to [-1, 1]
+```
+
+- **The ABCD rule** is the generalised Hebbian rule from Najarro & Risi (2020). Every synapse has its own learned coefficients: A for correlation ("fire together, wire together"), B and C for pre-only and post-only terms, D for drift, and a learning rate eta. Training learns *how to learn*, not just the weights.
+- **P is cell state, not a parameter.** It starts at 0 in a newborn cell, changes only with that cell's own activity, and is erased when the cell dies or is cut away. A healing wound is regrown by naive cells that must adapt in place.
+- **Why only the last layer is plastic:** 16×16 = 256 numbers per cell is affordable. A 48×48 grid holds 590k plastic synapses, 2.4 MB on the GPU, and backpropagation through time on 8 creatures × ~60 steps still fits in memory with gradient checkpointing. Making the 72→128 layer plastic would be 36× larger.
+- **Only cells that fire learn** in a given step. Plasticity runs on the same stochastic clock as the state update.
+- **The non-plastic control is the identical network with the Hebbian update switched off** (`--arch static`): same layers, same parameter count, P stays 0. The comparison isolates plasticity, not network size. (The A, B, C, D and eta parameters exist but get no gradient in the control.)
+- **The pool stores each creature's P** (fp16, so 256 creatures ≈ 300 MB). Plasticity must keep the creature stable over thousands of steps, just as the weights must.
+
+### Browser
+- `nca_plastic.wgsl` / `life_plastic.wgsl` mirror `PlasticNCA`. All weights are packed into one storage buffer, because WebGPU guarantees only 8 storage buffers per shader stage and the plastic step needs 7. Offsets are substituted as constants.
+- The erase brush also wipes the plastic synapses. It reuses the same brush shader, compiled with a per-cell stride of 16×16.
+- `tanh` is computed as `tanh(clamp(x, -15, 15))`. On the M1's driver, plain WGSL `tanh` returned NaN for large inputs (the parity test caught this at step 64). Clamping changes nothing in float32, since tanh(15) rounds to 1.
+- Parity fixtures now cover four cases: plain, genome, plastic and static. The plastic case also compares the 256 synapses of every cell after the last snapshot, on a 24×24 grid to keep fixtures small (about 0.8 MB each). Current result: max abs error 4.8e-4 at step 64 for the random plastic rule (its state grows to values above 100), and ≤ 7.3e-6 for the other cases. Its random rule is deliberately mild: with very strong random plasticity the rollout becomes chaotic and amplifies float32 rounding about 10× every 10 steps, so no two correct implementations agree at step 64.

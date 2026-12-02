@@ -6,3 +6,5 @@ __pycache__/
 node_modules/
 checkpoints/
 .claude/
+kaggle/out/
+web/models/_dev/

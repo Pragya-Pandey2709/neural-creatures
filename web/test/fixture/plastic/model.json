@@ -2,6 +2,9 @@
  "name": "model",
  "channels": 16,
  "hidden": 128,
+ "genome_dim": 0,
+ "arch": "plastic",
+ "k": 16,
  "n_filters": 4,
  "filters": [
   [
@@ -75,7 +78,7 @@
  ],
  "fire_rate": 0.5,
  "alive_threshold": 0.1,
- "grid": 48,
+ "grid": 24,
  "offsets": {
   "w1": [
    0,
@@ -85,10 +88,18 @@
    8192,
    8320
   ],
-  "w2": [
+  "wz": [
    8320,
    10368
+  ],
+  "w2": [
+   10368,
+   10624
+  ],
+  "hebb": [
+   10624,
+   11904
   ]
  },
- "n_params": 10368
+ "n_params": 11904
 }

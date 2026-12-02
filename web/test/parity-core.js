@@ -1,36 +1,51 @@
 // Shader-vs-PyTorch parity: run the WGSL engine from the fixture's start state
-// with the same hash-based update mask, and compare to the PyTorch snapshots.
-// `load(path)` returns an ArrayBuffer or parsed JSON for paths under web/.
+// with the same hash-based update mask, and compare to the PyTorch snapshots
+// (and, for plastic models, the plastic synapses too).
+// `load(path, kind)` returns an ArrayBuffer, text or parsed JSON for paths under web/.
 import { NCAEngine } from '../js/engine.js';
 
 export const TOL = 1e-3;
+export const CASES = ['plain', 'genome', 'plastic', 'static'];
 
-export async function runParity(device, load) {
-  const meta = await load('test/fixture/model.json', 'json');
-  const weights = new Float32Array(await load('test/fixture/model.bin', 'bin'));
-  const fx = await load('test/fixture/fixture.json', 'json');
-  const frames = new Float32Array(await load('test/fixture/fixture.bin', 'bin'));
+function maxAbsDiff(a, b) {
+  let m = 0;
+  for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+  return m;
+}
+
+export async function runParity(device, load, name) {
+  const dir = `test/fixture/${name}`;
+  const meta = await load(`${dir}/model.json`, 'json');
+  const weights = new Float32Array(await load(`${dir}/model.bin`, 'bin'));
+  const fx = await load(`${dir}/fixture.json`, 'json');
+  const frames = new Float32Array(await load(`${dir}/fixture.bin`, 'bin'));
   const shaders = {
     update: await load('nca.wgsl', 'text'),
     life: await load('life.wgsl', 'text'),
     brush: await load('brush.wgsl', 'text'),
+    updatePlastic: await load('nca_plastic.wgsl', 'text'),
+    lifePlastic: await load('life_plastic.wgsl', 'text'),
   };
   const eng = new NCAEngine(device, { meta, weights }, shaders, { seed: fx.seed });
+  if (meta.test_genome) eng.setGenome(meta.test_genome);
   const n = fx.grid * fx.grid * meta.channels;
+  const np = eng.plastic ? n * eng.K : 0;
   eng.setState(frames.subarray(0, n));
   const results = [];
-  let done = 0;
-  for (let k = 0; k < fx.snapshots.length; k++) {
-    eng.step(fx.snapshots[k] - done);
-    done = fx.snapshots[k];
+  let done = 0, off = n;
+  for (const snap of fx.snapshots) {
+    eng.step(snap - done);
+    done = snap;
     const got = await eng.readState();
-    const want = frames.subarray((k + 1) * n, (k + 2) * n);
-    let maxErr = 0, alive = 0;
-    for (let i = 0; i < n; i++) {
-      maxErr = Math.max(maxErr, Math.abs(got[i] - want[i]));
-      if (i % meta.channels === 3 && want[i] > 0.1) alive++;
+    const want = frames.subarray(off, off + n);
+    off += n;
+    let maxErr = maxAbsDiff(got, want);
+    if (eng.plastic && snap === fx.snapshots.at(-1)) {  // synapses are stored for the last snapshot only
+      maxErr = Math.max(maxErr, maxAbsDiff(await eng.readState(eng.plastBuf), frames.subarray(off, off + np)));
     }
-    results.push({ steps: done, maxErr, alive, pass: maxErr < TOL });
+    let alive = 0;
+    for (let i = 3; i < n; i += meta.channels) if (want[i] > 0.1) alive++;
+    results.push({ case: name, steps: done, maxErr, alive, pass: maxErr < TOL });
   }
   return results;
 }
