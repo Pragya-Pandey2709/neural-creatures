@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Neural Creatures</title>
+<meta name="description" content="Creatures made of neural cellular automata grow from one cell and regenerate when injured, computed live on your GPU.">
+<meta name="theme-color" content="#07090f">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Neural Creatures</h1>
+    <p class="tag">Grown from a single cell by a 10,000-parameter neural network. Live on your GPU.</p>
+  </div>
+  <button id="aboutBtn" class="ghost" aria-haspopup="dialog" aria-controls="about">About the science</button>
+</header>
+
+<main>
+  <div class="stage" id="stage">
+    <canvas id="view" aria-label="Live neural cellular automaton. Drag to cut the creature; it will regrow." role="img"></canvas>
+    <div class="hint" id="hint" aria-live="polite">Drag across the creature to injure it. Watch it heal.</div>
+    <div class="fallback" id="fallback" hidden></div>
+  </div>
+
+  <aside class="panel" aria-label="Controls">
+    <div class="row">
+      <button id="play" class="primary" aria-pressed="true" title="Pause / play (Space)">Pause</button>
+      <button id="stepBtn" title="Advance one step (.)">Step</button>
+      <button id="reset" title="Plant a fresh seed (R)">New seed</button>
+    </div>
+    <label class="slider">
+      <span>Speed <output id="speedOut">2</output> steps/frame</span>
+      <input id="speed" type="range" min="1" max="16" value="2">
+    </label>
+    <label class="slider">
+      <span>Wound size <output id="brushOut">4</output> cells</span>
+      <input id="brush" type="range" min="1" max="12" value="4">
+    </label>
+    <fieldset class="seg" role="radiogroup" aria-label="View">
+      <legend>View</legend>
+      <label><input type="radio" name="mode" value="0" checked> Creature</label>
+      <label><input type="radio" name="mode" value="1"> Life field</label>
+    </fieldset>
+    <dl class="stats">
+      <div><dt>Step</dt><dd id="stStep">0</dd></div>
+      <div><dt>Living cells</dt><dd id="stAlive">1</dd></div>
+      <div><dt>Steps/s</dt><dd id="stRate">-</dd></div>
+    </dl>
+    <p class="small">Keys: <kbd>Space</kbd> pause, <kbd>.</kbd> step, <kbd>R</kbd> reseed, <kbd>V</kbd> view.
+      Shift-click (or long-press) plants a new seed cell.</p>
+  </aside>
+</main>
+
+<dialog id="about" aria-labelledby="aboutTitle">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h2 id="aboutTitle">About the science</h2>
+  <section>
+    <h3>One cell, one rule, one creature</h3>
+    <p>Every animal starts as one cell. No cell holds a picture of the body. Each one only senses its neighbours and responds. The body plan <em>emerges</em> from millions of these local decisions. Biologists call this <strong>morphogenesis</strong>.</p>
+    <p>Here every cell of a 48×48 grid runs the <em>same</em> small neural network (about 10,000 weights). A cell holds 16 numbers: 4 are its visible colour and opacity, and 12 are hidden "chemical" signals it shares with its neighbours. At each step a cell sees itself and its neighbours through four fixed filters, and the network proposes how its 16 numbers should change. The network was trained so that, starting from one seed cell, the colony grows into an axolotl and stays one.</p>
+  </section>
+  <section>
+    <h3>Why it heals</h3>
+    <p>During training, half-grown and fully grown creatures were stored in a "pool" and reused, so the rule learned to <em>keep</em> the shape, not just reach it once. Some of those creatures were cut with random circular wounds before being grown again, so the rule also learned to repair them. The axolotl is a fitting subject: real axolotls regrow whole limbs.</p>
+  </section>
+  <section>
+    <h3>Why cells update at random</h3>
+    <p>Real cells have no shared clock. At each step a random half of the cells update, so the creature cannot depend on global timing.</p>
+  </section>
+  <section>
+    <h3>Sources</h3>
+    <ul class="cites">
+      <li>Mordvintsev, Randazzo, Niklasson, Levin. <a href="https://distill.pub/2020/growing-ca/">Growing Neural Cellular Automata</a>. <em>Distill</em>, 2020.</li>
+      <li>Turing. The Chemical Basis of Morphogenesis. <em>Phil. Trans. R. Soc. B</em>, 1952.</li>
+      <li>Hartl et al. <a href="https://arxiv.org/abs/2509.11131">Neural cellular automata: applications to biology and beyond classical AI</a>. arXiv 2509.11131, 2025.</li>
+    </ul>
+  </section>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
