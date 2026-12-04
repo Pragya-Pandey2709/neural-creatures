@@ -8,8 +8,8 @@ async function loadText(p) {
   return r.text();
 }
 
-/** Fetch models/<name>.{json,bin} and every shader; returns {eng, meta, renderSrc}. */
-export async function loadEngine(device, name, seed = (Math.random() * 2 ** 32) >>> 0) {
+/** Fetch models/<name>.{json,bin} and every shader source once. */
+export async function loadModel(name) {
   const [meta, weights, update, life, brush, renderSrc, updatePlastic, lifePlastic] = await Promise.all([
     fetch(`models/${name}.json`).then((r) => {
       if (!r.ok) throw new Error(`models/${name}.json: ${r.status}`);
@@ -19,9 +19,18 @@ export async function loadEngine(device, name, seed = (Math.random() * 2 ** 32) 
     loadText('nca.wgsl'), loadText('life.wgsl'), loadText('brush.wgsl'), loadText('render.wgsl'),
     loadText('nca_plastic.wgsl'), loadText('life_plastic.wgsl'),
   ]);
-  const eng = new NCAEngine(device, { meta, weights: new Float32Array(weights) },
-    { update, life, brush, updatePlastic, lifePlastic }, { seed });
-  return { eng, meta, renderSrc };
+  return { meta, weights: new Float32Array(weights), shaders: { update, life, brush, updatePlastic, lifePlastic }, renderSrc };
+}
+
+/** A new engine for an already-loaded model (several engines can share one download). */
+export function makeEngine(device, model, seed = (Math.random() * 2 ** 32) >>> 0) {
+  return new NCAEngine(device, { meta: model.meta, weights: model.weights }, model.shaders, { seed });
+}
+
+/** Load a model and build one engine for it; returns {eng, meta, renderSrc}. */
+export async function loadEngine(device, name, seed) {
+  const model = await loadModel(name);
+  return { eng: makeEngine(device, model, seed), meta: model.meta, renderSrc: model.renderSrc };
 }
 
 /** Draws one engine onto one canvas; keeps the canvas sized to its CSS box. */

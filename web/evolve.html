@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Breed Creatures</title>
+<meta name="description" content="Breed and evolve neural cellular automata creatures by crossing over and mutating their genomes, live on your GPU.">
+<meta name="theme-color" content="#07090f">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Breed creatures</h1>
+    <p class="tag">Six dishes, six genomes, one shared developmental rule. Pick parents and breed them, or let selection run on its own.</p>
+  </div>
+  <nav class="row">
+    <a class="ghost button" href="./">← Creatures</a>
+    <a class="ghost button" href="compare.html">Plastic vs static</a>
+  </nav>
+</header>
+
+<main class="evolve">
+  <section aria-label="Population">
+    <div class="dishes" id="dishes"></div>
+    <p class="small" id="status" aria-live="polite">Click two dishes to choose parents.</p>
+  </section>
+
+  <aside class="panel" aria-label="Breeding controls">
+    <div class="row">
+      <button id="breed" class="primary" disabled>Breed the 2 selected</button>
+      <button id="mutate" disabled>Mutate the selected</button>
+    </div>
+    <label class="slider">
+      <span>Mutation size σ <output id="sigmaOut">0.15</output> per gene</span>
+      <input id="sigma" type="range" min="0" max="0.6" step="0.05" value="0.15">
+    </label>
+    <button id="restart">Restart from the 4 species</button>
+    <fieldset class="seg">
+      <legend>Auto-evolution</legend>
+      <label class="slider" style="width:100%">
+        <span>Select for</span>
+        <select id="trait"></select>
+      </label>
+      <button id="auto" aria-pressed="false">Start auto-evolution</button>
+      <p class="small">Each generation every creature grows for 200 steps, is scored, and the best two become the parents of the next generation (they are kept, plus four children).</p>
+    </fieldset>
+    <label class="slider">
+      <span>Speed <output id="speedOut">4</output> steps/frame</span>
+      <input id="speed" type="range" min="1" max="16" value="4">
+    </label>
+    <svg id="chart" class="chart" viewBox="0 0 280 120" role="img" aria-label="Trait score per generation"></svg>
+  </aside>
+
+  <section class="panel tree-panel" aria-labelledby="treeTitle">
+    <h2 id="treeTitle">Family tree</h2>
+    <p class="small">One row per generation. Lines join each creature to its parents; the colour is the creature's own body colour.</p>
+    <div class="tree-scroll"><svg id="tree" role="img" aria-label="Family tree"></svg></div>
+  </section>
+</main>
+
+<script type="module" src="js/evolve.js"></script>
+</body>
+</html>
