@@ -97,3 +97,23 @@ dialog a { color: var(--accent-2); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* ---- compare page ---- */
+a.button { display: inline-flex; align-items: center; color: var(--text); text-decoration: none; border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; min-height: 40px; }
+main.compare { grid-template-columns: minmax(0, 1fr) 300px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.pair figure { margin: 0; }
+.pair .stage { max-height: none; }
+.pair figcaption { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
+.curves { grid-column: 1 / -1; }
+.curves h2 { margin: 0; font-size: 18px; }
+.curve-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.curve-grid figure { margin: 0; }
+.curve-grid svg { width: 100%; height: auto; }
+.curve-grid text { fill: var(--muted); font-size: 10px; }
+.curve-grid .axis { stroke: var(--line); }
+.curve-grid figcaption { font-size: 13px; color: var(--muted); }
+.fallback-inline { color: var(--muted); padding: 16px; }
+@media (max-width: 860px) {
+  main.compare { grid-template-columns: 1fr; }
+}

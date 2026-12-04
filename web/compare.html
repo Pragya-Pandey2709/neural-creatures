@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Plastic vs Static</title>
+<meta name="description" content="Two axolotls, one with Hebbian-plastic cells and one without, receive the same wound and heal live on your GPU.">
+<meta name="theme-color" content="#07090f">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Plastic vs static cells</h1>
+    <p class="tag">Same body plan, same wound. Left: every cell has synapses that rewire themselves while it lives. Right: identical network, plasticity switched off.</p>
+  </div>
+  <a class="ghost button" href="./">← All creatures</a>
+</header>
+
+<main class="compare">
+  <section class="pair" aria-label="Live comparison">
+    <figure>
+      <div class="stage"><canvas id="cvPlastic" aria-label="Hebbian-plastic axolotl" role="img"></canvas></div>
+      <figcaption><strong>Hebbian-plastic</strong> <span class="small">living cells <output id="alivePlastic">-</output> · mean |Δsynapse| <output id="plastAct">-</output></span></figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><canvas id="cvStatic" aria-label="Static-control axolotl" role="img"></canvas></div>
+      <figcaption><strong>Static control</strong> <span class="small">living cells <output id="aliveStatic">-</output></span></figcaption>
+    </figure>
+  </section>
+
+  <aside class="panel" aria-label="Controls">
+    <div class="row">
+      <button id="play" class="primary" aria-pressed="true">Pause</button>
+      <button id="reset">Regrow both</button>
+    </div>
+    <p class="small">Drag on either creature: the same cut is applied to both. Or apply a wound neither network saw in training:</p>
+    <div class="row">
+      <button id="woundHalf">Amputate lower half</button>
+      <button id="woundSlash">Diagonal slash</button>
+      <button id="woundHead">Remove head</button>
+    </div>
+    <label class="slider">
+      <span>Speed <output id="speedOut">2</output> steps/frame</span>
+      <input id="speed" type="range" min="1" max="16" value="2">
+    </label>
+    <p class="small">Step <output id="stStep">0</output></p>
+  </aside>
+
+  <section class="panel curves" aria-labelledby="curvesTitle">
+    <h2 id="curvesTitle">Measured recovery (not live)</h2>
+    <p class="small" id="curvesNote">Loading measured results…</p>
+    <div id="curves" class="curve-grid"></div>
+    <p class="small"><strong>What we found:</strong> in this first version, plasticity did <em>not</em> help. Both heal slashes almost always (98%). After losing the lower half, the plastic axolotl heals less often (56% vs 81%), though faster when it succeeds. Its synapses keep strengthening for the creature's whole life: 84% sit at their limit by step 2,000, and the body degrades after about step 1,000. A homeostatic (decaying) rule is the next experiment. Details are in the project's README and DESIGN notes.</p>
+  </section>
+</main>
+
+<script type="module" src="js/compare.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 // UI for the live creature: loads the trained rule, runs it every frame with
 // WebGPU, renders the state buffer, and turns pointer drags into wounds.
-import { NCAEngine, shaderDefines } from './engine.js';
+import { CanvasRenderer, loadEngine } from './renderer.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -14,12 +14,6 @@ function showFallback(msg) {
   $('hint').hidden = true;
 }
 
-async function loadText(p) {
-  const r = await fetch(p);
-  if (!r.ok) throw new Error(`${p}: ${r.status}`);
-  return r.text();
-}
-
 async function main() {
   if (!navigator.gpu) {
     showFallback('This page needs WebGPU (Chrome/Edge 113+, Safari 26+, or Firefox 141+ on Windows).<br>A WebGL2 fallback is on the roadmap.');
@@ -30,15 +24,7 @@ async function main() {
   const device = await adapter.requestDevice();
   device.lost.then((info) => showFallback(`The GPU device was lost (${info.message}). Reload to restart.`));
 
-  const [meta, weights, update, life, brush, render, updatePlastic, lifePlastic] = await Promise.all([
-    fetch(`models/${modelName}.json`).then((r) => r.json()),
-    fetch(`models/${modelName}.bin`).then((r) => r.arrayBuffer()),
-    loadText('nca.wgsl'), loadText('life.wgsl'), loadText('brush.wgsl'), loadText('render.wgsl'),
-    loadText('nca_plastic.wgsl'), loadText('life_plastic.wgsl'),
-  ]);
-  const eng = new NCAEngine(device, { meta, weights: new Float32Array(weights) },
-    { update, life, brush, updatePlastic, lifePlastic },
-    { seed: (Math.random() * 2 ** 32) >>> 0 });
+  const { eng, meta, renderSrc } = await loadEngine(device, modelName);
   // Genome models: one button per species; picking one sets the genome every
   // cell reads and plants a fresh seed.
   const species = meta.genomes ? Object.keys(meta.genomes) : [];
@@ -61,22 +47,8 @@ async function main() {
     eng.reset();
   }
 
-  // Render pipeline reads the engine's state buffer directly.
-  const ctx = canvas.getContext('webgpu');
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  ctx.configure({ device, format, alphaMode: 'opaque' });
-  const mod = device.createShaderModule({ code: shaderDefines(render, { CH: eng.CH, W: eng.W, H: eng.H }) });
-  const pipe = device.createRenderPipeline({
-    layout: 'auto',
-    vertex: { module: mod, entryPoint: 'vs' },
-    fragment: { module: mod, entryPoint: 'fs', targets: [{ format }] },
-    primitive: { topology: 'triangle-list' },
-  });
-  const viewBuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const bg = device.createBindGroup({
-    layout: pipe.getBindGroupLayout(0),
-    entries: [{ binding: 0, resource: { buffer: eng.stateBuf } }, { binding: 1, resource: { buffer: viewBuf } }],
-  });
+  // The renderer reads the engine's state buffer directly.
+  const view = new CanvasRenderer(device, eng, canvas, renderSrc);
 
   const ui = {
     running: true,
@@ -89,15 +61,6 @@ async function main() {
     pendingSteps: 0,
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { ui.speed = 1; $('speed').value = 1; $('speedOut').textContent = 1; }
-
-  function resize() {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    const r = canvas.getBoundingClientRect();
-    canvas.width = Math.max(1, Math.round(r.width * dpr));
-    canvas.height = Math.max(1, Math.round(r.height * dpr));
-  }
-  new ResizeObserver(resize).observe(canvas);
-  resize();
 
   // ---- controls ----
   const setRunning = (v) => {
@@ -127,10 +90,7 @@ async function main() {
   });
 
   // ---- pointer: drag = wound, shift-click / long-press = new seed ----
-  const toCell = (e) => {
-    const r = canvas.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * eng.W, ((e.clientY - r.top) / r.height) * eng.H];
-  };
+  const toCell = (e) => view.toCell(e);
   let drag = null, longPress = 0;
   const cutAlong = (a, b) => {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (ui.brush * 0.5)));
@@ -187,26 +147,12 @@ async function main() {
   }
   setInterval(stats, 500);
 
-  const t0 = performance.now();
   function frame() {
     if (ui.running) eng.step(ui.speed);
     else if (ui.pendingSteps) { eng.step(ui.pendingSteps); ui.pendingSteps = 0; }
     $('stStep').textContent = eng.stepCount;
 
-    const v = new ArrayBuffer(48);
-    new Float32Array(v, 0, 6).set([canvas.width, canvas.height, ui.cursor[0], ui.cursor[1], ui.brush, (performance.now() - t0) / 1000]);
-    new Uint32Array(v, 24, 2).set([ui.mode, ui.morph]);
-    new Float32Array(v, 32, 4).set([...ui.morphScale, 0]);
-    device.queue.writeBuffer(viewBuf, 0, v);
-    const enc = device.createCommandEncoder();
-    const pass = enc.beginRenderPass({
-      colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
-    });
-    pass.setPipeline(pipe);
-    pass.setBindGroup(0, bg);
-    pass.draw(3);
-    pass.end();
-    device.queue.submit([enc.finish()]);
+    view.draw(ui);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

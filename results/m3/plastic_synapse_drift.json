@@ -1,0 +1,42 @@
+{
+ "50": {
+  "rel_err": 0.0773,
+  "mean_abs_P": 0.148,
+  "frac_clipped": 0.011
+ },
+ "100": {
+  "rel_err": 0.0281,
+  "mean_abs_P": 0.323,
+  "frac_clipped": 0.089
+ },
+ "200": {
+  "rel_err": 0.0143,
+  "mean_abs_P": 0.533,
+  "frac_clipped": 0.268
+ },
+ "300": {
+  "rel_err": 0.0147,
+  "mean_abs_P": 0.647,
+  "frac_clipped": 0.391
+ },
+ "500": {
+  "rel_err": 0.0156,
+  "mean_abs_P": 0.773,
+  "frac_clipped": 0.558
+ },
+ "1000": {
+  "rel_err": 0.0209,
+  "mean_abs_P": 0.881,
+  "frac_clipped": 0.786
+ },
+ "1500": {
+  "rel_err": 0.0795,
+  "mean_abs_P": 0.901,
+  "frac_clipped": 0.839
+ },
+ "2000": {
+  "rel_err": 0.4203,
+  "mean_abs_P": 0.902,
+  "frac_clipped": 0.842
+ }
+}

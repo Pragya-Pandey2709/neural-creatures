@@ -7,7 +7,7 @@ Every cell runs the same ~10,000-parameter neural network and sees only its imme
 > Status:
 > - **Milestone 1** (grow and regenerate) is complete.
 > - **Milestone 2** (one network, four genome-coded species, plus a live morphogen view) is complete, with weaker persistence; see its results.
-> - **Milestone 3** (Hebbian-plastic cells): code and shaders are done and parity-tested, but the model is not trained yet.
+> - **Milestone 3** (Hebbian-plastic cells vs a static control) is complete, with an honest negative result: plasticity did not improve healing; see its results.
 > - **Milestone 4** (evolution) has not been started.
 >
 > See [DESIGN.md](DESIGN.md).
@@ -90,6 +90,36 @@ The likely causes are capacity (the same 128 hidden units) and training budget (
 
 ![hydra regrowing after losing its lower half](results/creatures/hydra/regen_half.png)
 
+## Measured results (milestone 3: Hebbian-plastic cells vs a static control)
+
+Every cell gets a 16×16 matrix of **lifetime-plastic synapses**, updated by a learned per-synapse Hebbian rule (Najarro & Risi 2020's "ABCD" rule) as the cell lives. The control is the *identical* network with plasticity switched off. Both have the same 11,904-parameter architecture (the static control leaves the 1,280 plasticity coefficients unused) and were trained on the axolotl with the same recipe, seed and pool (3,000 iterations each on a free Kaggle T4). Both were evaluated with the milestone 1 protocol on the same GPU ([results/m3/](results/m3)). Watch them side by side, with mirrored wounds, at `/compare.html`.
+
+| wound | seen in training? | plastic: healed | static: healed | plastic: median steps to 90% | static |
+|---|---|---|---|---|---|
+| circle | yes | 70% (n=37) | 73% (n=37) | 45 | 40 |
+| half amputation | **no** | 56% (n=64) | **81%** (n=64) | **60** | 88 |
+| slash | **no** | 98% (n=52) | 98% (n=52) | 35 | 25 |
+
+| growth: median relative error at step | 100 | 200 | 500 | 1,000 | 2,000 |
+|---|---|---|---|---|---|
+| plastic | 0.028 | 0.013 | 0.013 | 0.019 | 0.374 |
+| static | 0.030 | 0.015 | 0.012 | 0.029 | 0.169 |
+
+**Result: in this first version, plasticity did not help.** The hypothesis was that lifetime-plastic cells would recover better from damage they never saw in training. The data says otherwise:
+- On unseen half amputations the plastic creature healed **less often** (56% vs 81%), though faster when it did (60 vs 88 steps).
+- Slashes and the trained circle wounds are a tie.
+- Both models drift over 2,000 steps. Neither uses the 1,024-creature pool from milestone 1 (256 here, for memory), and the plastic one collapses harder.
+
+**Why (measured, 4 creatures):** the plastic synapses never settle. They keep strengthening until they hit the ±1 clip:
+
+| step | 100 | 200 | 500 | 1,000 | 2,000 |
+|---|---|---|---|---|---|
+| mean \|synapse\| | 0.323 | 0.533 | 0.773 | 0.881 | 0.902 |
+| synapses at the clip | 9% | 27% | 56% | 79% | 84% |
+| relative error | 0.0281 | 0.0143 | 0.0156 | 0.0209 | 0.4203 |
+
+Training rollouts last at most 72 steps, so the learned rule was never asked to stay stable once synapses saturate; the body degrades soon after about 80% of them do. This echoes Medvid et al. (2026), who found anti-Hebbian (weakening) rules outperform Hebbian ones in grown networks. The next experiment is a homeostatic decay term (P ← (1−λ)P) and longer training rollouts.
+
 ## How it works (short version)
 
 | Biology | Here |
@@ -101,6 +131,7 @@ The likely causes are capacity (the same 128 hidden units) and training budget (
 | No global clock | Each step, a random 50% of cells update |
 | Tissue grows only from tissue | Alive masking: cells with no living neighbour are cleared |
 | Regeneration | Trained on a pool of grown creatures, some of them wounded |
+| Synaptic plasticity (Hebb 1949) | Optional per-cell 16×16 synapses updated during life by a learned ABCD Hebbian rule |
 
 Full reasoning for every choice, plus a literature check and what's novel: [DESIGN.md](DESIGN.md).
 
@@ -121,6 +152,15 @@ make train     # resumable; ~50 min on an M1 (longer if the GPU is busy)
 make export    # -> web/models/axolotl.{json,bin}
 make eval      # -> results/axolotl/metrics.json and filmstrips
 make fixture   # regenerate the parity fixtures after changing the model
+```
+
+Milestone 3 (Kaggle GPU; needs a phone-verified Kaggle account and `kaggle` auth):
+
+```bash
+python kaggle/build.py --user <you> --run m3-plastic --name axolotl_plastic -- --arch plastic --pool 256 --iters 3000
+kaggle kernels push -p kaggle/out/m3-plastic --accelerator NvidiaTeslaT4   # likewise --arch static
+(cd kaggle && python build_eval.py --user <you> --run m3-eval plastic=<ckpt>:plastic static=<ckpt>:static)
+python -m nca.m3_report   # README table + web/data/m3_recovery.json for /compare.html
 ```
 
 ## Layout

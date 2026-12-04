@@ -14,7 +14,10 @@
     <h1>Neural Creatures</h1>
     <p class="tag">Four animals grown from single cells by one 11,000-parameter neural network. Live on your GPU.</p>
   </div>
-  <button id="aboutBtn" class="ghost" aria-haspopup="dialog" aria-controls="about">About the science</button>
+  <nav class="row">
+    <a class="ghost button" href="compare.html">Plastic vs static</a>
+    <button id="aboutBtn" class="ghost" aria-haspopup="dialog" aria-controls="about">About the science</button>
+  </nav>
 </header>
 
 <main>
@@ -86,6 +89,10 @@
   <section>
     <h3>Morphogens: Turing's invisible chemistry</h3>
     <p>In 1952 Alan Turing showed that two chemicals that react and diffuse can spontaneously form spots and stripes. He called them <strong>morphogens</strong>. Biologists later found real ones that tell cells where they are in the embryo. Each cell here carries 12 hidden numbers that its neighbours can sense. Nobody told the network what to use them for; it invented its own chemical signals during training. The <em>Morphogens</em> view shows three of them at a time. Each cell senses them through a gradient filter ("which way is it stronger?") and a Laplacian, which is exactly the diffusion term in Turing's equations.</p>
+  </section>
+  <section>
+    <h3>Cells that learn while they live: Hebbian plasticity</h3>
+    <p>"Cells that fire together wire together" (Hebb, 1949). In the <a href="compare.html">plastic vs static</a> experiment, every cell has 256 synapses that change during its lifetime under a learned Hebbian rule (Najarro &amp; Risi, 2020), next to an identical axolotl whose synapses are frozen. We measured whether lifetime learning helps a body heal wounds it never trained on. In this first version it didn't: the plastic synapses keep strengthening until most hit their limit, and the body degrades after about 1,000 steps. That's a real, reported negative result, and a pointer to why real nervous systems also need homeostatic, weakening forces.</p>
   </section>
   <section>
     <h3>Why cells update at random</h3>
