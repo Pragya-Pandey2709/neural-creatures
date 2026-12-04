@@ -202,3 +202,16 @@ P_cell += eta ⊙ (A ⊙ post·preᵀ + B ⊙ pre + C ⊙ post + D),   post = ta
 
   It is limited to non-plastic models: the plastic step would need another 256 floats per cell.
 - **Testability:** pages split their frame work into `tick()`, because `requestAnimationFrame` stops in hidden tabs. Automated checks drive `tick()` directly.
+
+### Follow-up: homeostatic decay (one run, not tuned)
+- **Change:** P ← clip((1 − λ)·P + η·Hebb), with λ = sigmoid(learned), per synapse, initialised at about 0.007 and applied only when the cell fires. Everything else in the recipe is identical: Kaggle T4, 3,000 iterations, pool 256, the same seed. Evaluated on a T4 with the same protocol.
+- **Learned values:** λ median 0.0075 (range 0.004–0.017); η median 0.05.
+- **Synapse drift:** synapses plateau instead of saturating. At the clip: 28% at step 500 and 25% at step 2,000, versus 56% and 84% without decay.
+- **Healing and growth (vs plain Hebbian and static):**
+  - growth error at step 200: 0.002 vs 0.013 and 0.015;
+  - trained circle wounds: 92% vs 70% and 73%;
+  - unseen half amputation: 61% vs 56% and 81%;
+  - unseen slash: 94% vs 98% and 98%.
+- **New failure:** after about 1,000 steps the cell state diverges (relative error 4.4375 at step 1,500). Decay bounds the synapses but not the state they drive.
+- **Interpretation:** every failure is long-horizon, and every model was trained on horizons of 72 steps or fewer. The next principled step is training with longer rollouts, e.g. occasional 500-step gradient-free rollouts that filter the pool. Further tuning of the plasticity rule against the evaluation would amount to tuning until it wins, so we stopped here as instructed.
+- On `/compare.html?variant=homeostatic` the left creature is this model, so the late divergence is visible live.

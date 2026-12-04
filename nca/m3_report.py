@@ -14,7 +14,8 @@ KINDS = ("circle", "half", "slash")
 
 
 def main() -> None:
-    res = {k: json.loads(Path(f"results/m3/{k}/metrics.json").read_text()) for k in ("plastic", "static")}
+    res = {k: json.loads(Path(f"results/m3/{k}/metrics.json").read_text())
+           for k in ("plastic", "static", "homeostatic") if Path(f"results/m3/{k}/metrics.json").exists()}
     out = {"note": "Median relative error (0 = perfect) of 64 creatures per wound type, measured offline with "
                    "nca/evaluate.py; lower and faster-falling is better.",
            "regen_steps": 300}
@@ -28,13 +29,13 @@ def main() -> None:
     Path("web/data").mkdir(parents=True, exist_ok=True)
     Path("web/data/m3_recovery.json").write_text(json.dumps(out))
 
-    print("| wound | seen in training? | plastic: healed | static: healed | plastic: steps to 90% | "
-          "static: steps to 90% |")
-    print("|---|---|---|---|---|---|")
+    arms = list(res)
+    print("| wound | seen in training? | " + " | ".join(f"{a}: healed (steps to 90%)" for a in arms) + " |")
+    print("|---|---|" + "---|" * len(arms))
     for kind in KINDS:
-        p, s = out["plastic"][kind], out["static"][kind]
-        print(f"| {kind} | {'yes' if kind == 'circle' else 'no'} | {p['success_rate']:.0%} (n={p['n']}) | "
-              f"{s['success_rate']:.0%} (n={s['n']}) | {p['steps_to_90pct']} | {s['steps_to_90pct']} |")
+        cells = [f"{out[a][kind]['success_rate']:.0%} (n={out[a][kind]['n']}; {out[a][kind]['steps_to_90pct']})"
+                 for a in arms]
+        print(f"| {kind} | {'yes' if kind == 'circle' else 'no'} | " + " | ".join(cells) + " |")
     for k, m in res.items():
         e = m["growth"]["relative_error_at_step"]
         print(k, "growth rel. error: " + ", ".join(f"{s}: {v['median']:.4f}" for s, v in e.items()),

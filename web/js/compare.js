@@ -10,8 +10,13 @@ async function main() {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('This page needs WebGPU (Chrome/Edge 113+, Safari 26+).');
   const device = await adapter.requestDevice();
+  // ?variant=homeostatic swaps the left creature for the plastic rule with learned synaptic decay.
+  const variant = new URLSearchParams(location.search).get('variant') === 'homeostatic' ? 'homeostatic' : 'plastic';
+  for (const o of document.querySelectorAll('#variant option')) o.selected = o.value === variant;
+  $('variant').onchange = (e) => { location.search = e.target.value === 'plastic' ? '' : `?variant=${e.target.value}`; };
+  $('leftName').textContent = variant === 'homeostatic' ? 'Hebbian + decay' : 'Hebbian-plastic';
   const sides = await Promise.all([
-    loadEngine(device, 'axolotl_plastic', SEED),
+    loadEngine(device, `axolotl_${variant}`, SEED),
     loadEngine(device, 'axolotl_static', SEED),
   ]);
   const [plastic, stat] = sides.map((s, i) => ({
@@ -111,7 +116,8 @@ async function drawCurves() {
   $('curvesNote').textContent = d.note;
   const box = $('curves');
   for (const kind of Object.keys(LABELS)) {
-    const series = [['plastic', 'var(--accent)'], ['static', 'var(--accent-2)']]
+    const series = [['plastic', 'var(--accent)'], ['homeostatic', '#ffd166'], ['static', 'var(--accent-2)']]
+      .filter(([k]) => d[k])
       .map(([k, c]) => ({ k, c, ys: d[k][kind].curve, s: d[k][kind] }));
     const ymax = Math.max(...series.flatMap((s) => s.ys)) * 1.05;
     const n = series[0].ys.length;

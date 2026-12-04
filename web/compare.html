@@ -21,7 +21,7 @@
   <section class="pair" aria-label="Live comparison">
     <figure>
       <div class="stage"><canvas id="cvPlastic" aria-label="Hebbian-plastic axolotl" role="img"></canvas></div>
-      <figcaption><strong>Hebbian-plastic</strong> <span class="small">living cells <output id="alivePlastic">-</output> · mean |Δsynapse| <output id="plastAct">-</output></span></figcaption>
+      <figcaption><strong id="leftName">Hebbian-plastic</strong> <span class="small">living cells <output id="alivePlastic">-</output> · mean |Δsynapse| <output id="plastAct">-</output></span></figcaption>
     </figure>
     <figure>
       <div class="stage"><canvas id="cvStatic" aria-label="Static-control axolotl" role="img"></canvas></div>
@@ -30,6 +30,13 @@
   </section>
 
   <aside class="panel" aria-label="Controls">
+    <label class="slider">
+      <span>Left creature</span>
+      <select id="variant">
+        <option value="plastic">Hebbian-plastic</option>
+        <option value="homeostatic">Hebbian + learned decay</option>
+      </select>
+    </label>
     <div class="row">
       <button id="play" class="primary" aria-pressed="true">Pause</button>
       <button id="reset">Regrow both</button>
@@ -51,7 +58,7 @@
     <h2 id="curvesTitle">Measured recovery (not live)</h2>
     <p class="small" id="curvesNote">Loading measured results…</p>
     <div id="curves" class="curve-grid"></div>
-    <p class="small"><strong>What we found:</strong> in this first version, plasticity did <em>not</em> help. Both heal slashes almost always (98%). After losing the lower half, the plastic axolotl heals less often (56% vs 81%), though faster when it succeeds. Its synapses keep strengthening for the creature's whole life: 84% sit at their limit by step 2,000, and the body degrades after about step 1,000. A homeostatic (decaying) rule is the next experiment. Details are in the project's README and DESIGN notes.</p>
+    <p class="small"><strong>What we found:</strong> lifetime plasticity did <em>not</em> help with unseen wounds. Healing after losing the lower half: plain Hebbian 56%, Hebbian + learned decay 61%, static 81%. Plain Hebbian synapses keep strengthening until 84% sit at their limit, and the body degrades after about step 1,000. Adding a learned decay stops that saturation and makes growth about 7× more accurate up to step 500, but the decayed rule's state blows up after about step 1,000 (watch the left creature if you let it run). Both models were trained on rollouts of at most 72 steps; longer training is the next experiment.</p>
   </section>
 </main>
 

@@ -7,7 +7,7 @@ Every cell runs the same ~10,000-parameter neural network and sees only its imme
 > Status:
 > - **Milestone 1** (grow and regenerate) is complete.
 > - **Milestone 2** (one network, four genome-coded species, plus a live morphogen view) is complete, with weaker persistence; see its results.
-> - **Milestone 3** (Hebbian-plastic cells vs a static control) is complete, with an honest negative result: plasticity did not improve healing; see its results.
+> - **Milestone 3** (Hebbian-plastic cells vs a static control, plus one homeostatic-decay fix) is complete, with an honest negative result: plasticity did not improve healing of unseen wounds; see its results.
 > - **Milestone 4** (breeding, family tree, auto-evolution) is complete, with measured selection results.
 > - **Polish:** toxin and growth-factor brushes, cell inspector, rewind and a WebGL2 fallback.
 >
@@ -119,7 +119,24 @@ Every cell gets a 16×16 matrix of **lifetime-plastic synapses**, updated by a l
 | synapses at the clip | 9% | 27% | 56% | 79% | 84% |
 | relative error | 0.0281 | 0.0143 | 0.0156 | 0.0209 | 0.4203 |
 
-Training rollouts last at most 72 steps, so the learned rule was never asked to stay stable once synapses saturate; the body degrades soon after about 80% of them do. This echoes Medvid et al. (2026), who found anti-Hebbian (weakening) rules outperform Hebbian ones in grown networks. The next experiment is a homeostatic decay term (P ← (1−λ)P) and longer training rollouts.
+Training rollouts last at most 72 steps, so the learned rule was never asked to stay stable once synapses saturate; the body degrades soon after about 80% of them do. This echoes Medvid et al. (2026), who found anti-Hebbian (weakening) rules outperform Hebbian ones in grown networks.
+
+**One principled fix, tried once: homeostatic decay.** Each synapse also relaxes toward zero at a *learned* per-synapse rate λ: P ← clip((1−λ)·P + η·Hebb). It was trained once with the identical recipe on a Kaggle T4 and not tuned afterwards; the learned λ came out at a median of 0.0075 per firing.
+
+| | static control | Hebbian (above) | **Hebbian + decay** |
+|---|---|---|---|
+| healed: circle (trained) | 73% | 70% | **92%** |
+| healed: half amputation (unseen) | **81%** | 56% | 61% (fastest: 45 steps to 90%) |
+| healed: slash (unseen) | **98%** | **98%** | 94% |
+| growth error at step 200 / 500 | 0.015 / 0.012 | 0.013 / 0.013 | **0.002 / 0.003** |
+| growth error at step 2,000 | **0.17** | 0.37 | 514 (state explodes) |
+| synapses at the clip, step 500 / 2,000 | n/a | 56% / 84% | 28% / 25% |
+
+- **What the decay fixed:** synapses stop saturating, and the creature grows about 7× more accurately up to step 500. It also heals the trained wound type far more reliably (92% vs 73%).
+- **What it didn't fix:** it still heals unseen half amputations less often than the static network (61% vs 81%).
+- **A new failure:** after about 1,000 steps the cell state itself diverges (relative error 4.4 at step 1,500), so long-run stability is still missing.
+
+**Verdict:** across two plastic variants, lifetime Hebbian plasticity did not beat a matched static network on damage it never saw. Both arms were trained and tested on short horizons, and the failures are all long-horizon. Training with longer rollouts is the obvious next step, rather than more tuning of the rule.
 
 ## Measured results (milestone 4: evolution)
 
