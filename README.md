@@ -8,7 +8,8 @@ Every cell runs the same ~10,000-parameter neural network and sees only its imme
 > - **Milestone 1** (grow and regenerate) is complete.
 > - **Milestone 2** (one network, four genome-coded species, plus a live morphogen view) is complete, with weaker persistence; see its results.
 > - **Milestone 3** (Hebbian-plastic cells vs a static control) is complete, with an honest negative result: plasticity did not improve healing; see its results.
-> - **Milestone 4** (evolution) has not been started.
+> - **Milestone 4** (breeding, family tree, auto-evolution) is complete, with measured selection results.
+> - **Polish:** toxin and growth-factor brushes, cell inspector, rewind and a WebGL2 fallback.
 >
 > See [DESIGN.md](DESIGN.md).
 
@@ -120,6 +121,36 @@ Every cell gets a 16×16 matrix of **lifetime-plastic synapses**, updated by a l
 
 Training rollouts last at most 72 steps, so the learned rule was never asked to stay stable once synapses saturate; the body degrades soon after about 80% of them do. This echoes Medvid et al. (2026), who found anti-Hebbian (weakening) rules outperform Hebbian ones in grown networks. The next experiment is a homeostatic decay term (P ← (1−λ)P) and longer training rollouts.
 
+## Measured results (milestone 4: evolution)
+
+Genomes are 8 numbers, so breeding is simple: a child takes each gene from one parent at random (**uniform crossover**) and then gets Gaussian **mutation** (σ = 0.15 per gene by default). On `/evolve.html` six dishes grow side by side. You pick two parents to breed (or one to mutate), and a **family tree** records every creature with its body colour and parents. **Auto-evolution** runs truncation selection for a trait you choose: grow each creature for 200 steps, score it, keep the best two, breed four children.
+
+`nca/evolve.py` runs the same algorithm offline. It uses the same trait code; `tests/test_traits.py` runs the browser's JavaScript in Node and checks it matches Python. It compares selection on the trait against a control that picks parents at random. Setup: 6 individuals, 20 generations, 3 seeds, starting from the 4 trained species plus 2 hybrids ([results/evolution.json](results/evolution.json)):
+
+![evolution: selection vs random parents](results/evolution.svg)
+
+| trait | gen 0 (best) | gen 20, selection (mean of 3 seeds) | gen 20, random parents |
+|---|---|---|---|
+| size (living cells) | 332 | **1,902** | 1,055 |
+| redness | 0.57 | **0.85** | 0.27 |
+| elongation (height / width) | 2.81 | **4.26** | 1.81 |
+| left-right symmetry | 0.93 | **0.93** (kept) | 0.63 (lost) |
+
+- **Selection works on every trait.** Symmetry can't improve much from 0.93, but without selection it decays: mutations mostly break symmetry.
+- **Selecting for size grows tumours.** The fastest way to get "more living cells" is to lose growth control, and creatures turn into blobs that fill most of the dish (1,902 of 2,304 cells). Mutation alone drifts that way too (1,055 with random parents), so overgrowth is the rule's natural failure mode. Selecting for a body plan, not raw size, is the obvious next fitness function.
+- Fitness here is measured once, at step 200. Long-run stability is not selected for, and many evolved bodies drift afterwards, like the milestone 2 species.
+
+## Also in the browser
+- **Tools:** cut, **toxin** (pushes the hidden morphogen channels of living cells down) and **growth factor** (pushes them up). Whether the body copes is up to the learned rule; nothing is scripted.
+- **Cell inspector:** click a cell to see its 16 channels, its 128 hidden-unit activations and the change it proposes. These are recomputed on the CPU from a GPU readback and checked against the GPU's own next step: max error 2e-7 over 133 cells.
+- **Rewind:** the last 600 steps are kept in a ring buffer on the GPU. Scrub back, then press Play to branch from there.
+- **WebGL2 fallback:** browsers without WebGPU run the same model through fragment shaders (`js/gl-engine.js`, forced with `?gl`). The parity page also checks this engine against PyTorch: 4.8e-6 after 64 steps for the trained axolotl. It runs at about 414 steps/s on the M1. The plastic-cell comparison page still needs WebGPU.
+- **Accessibility:**
+  - every control is a real button, radio or slider with a label;
+  - keyboard shortcuts (Space, `.`, R, V);
+  - `prefers-reduced-motion` lowers the default speed;
+  - phone layout tested at 375 px.
+
 ## How it works (short version)
 
 | Biology | Here |
@@ -140,7 +171,7 @@ Full reasoning for every choice, plus a literature check and what's novel: [DESI
 ```bash
 make setup     # uv-managed Python 3.12 env (torch, numpy, pillow, pytest, ruff)
 make test      # unit tests, including a NumPy transcription of the WGSL vs PyTorch
-make serve     # http://localhost:8790  (WebGPU browser: Chrome/Edge, Safari 26+); ?model=axolotl for milestone 1
+make serve     # http://localhost:8790  (WebGPU, or WebGL2 fallback); ?model=axolotl for milestone 1; /evolve.html; /compare.html
 ```
 
 The shader parity test runs the real WGSL on your GPU: open `http://localhost:8790/test/parity.html` while `make serve` is running.
@@ -152,6 +183,7 @@ make train     # resumable; ~50 min on an M1 (longer if the GPU is busy)
 make export    # -> web/models/axolotl.{json,bin}
 make eval      # -> results/axolotl/metrics.json and filmstrips
 make fixture   # regenerate the parity fixtures after changing the model
+python -m nca.evolve && python -m nca.evo_plot   # evolution results + chart (~15 min on the M1)
 ```
 
 Milestone 3 (Kaggle GPU; needs a phone-verified Kaggle account and `kaggle` auth):

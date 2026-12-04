@@ -179,3 +179,26 @@ P_cell += eta ⊙ (A ⊙ post·preᵀ + B ⊙ pre + C ⊙ post + D),   post = ta
   2. Longer training rollouts, or occasional 500-step "lifetime" rollouts without gradients, used to filter the pool.
   3. A pool of 1,024 for both arms.
 - **Why we report it anyway:** the comparison was designed so a negative result is still informative. It is matched architecture, matched training, the same device for evaluation, and a paired metric. The README says so plainly rather than tuning until plasticity "wins".
+
+## Milestone 4: evolution
+
+- **Why the genome makes breeding easy:** the genome is a plain 8-number input (milestone 2), so any 8 numbers are a valid creature. Uniform crossover takes each gene from one parent with probability ½; mutation adds N(0, σ²) per gene. Species sit about 1.4–2.1 apart in genome space, so σ = 0.15 per gene (≈ 0.4 in total) is a small step, and the slider goes to 0.6.
+- **Genome noise during training** (σ = 0.05) is what makes nearby genomes viable at all. Interpolated genomes grow coherent in-between bodies (milestone 2 results), so offspring are usually creatures, not noise.
+- **Selection scheme:** truncation selection with elitism. With 6 dishes, the best 2 are kept and regrown from a seed alongside 4 children. It is the simplest scheme that can't lose its best individual, and it is easy to explain on screen.
+- **Fitness is measured, not predicted:** every individual is grown from one cell for 200 steps by the real rule, and the trait is computed from the grown state (`traits.js` / `evolve.py`). The browser and the offline script share the definitions, and a Node-based test keeps them identical. A first version un-premultiplied colour *before* clipping, so faint edge cells could score redness above 1. Selection exploited that immediately; it was fixed before reporting.
+- **Control:** the same loop with parents chosen at random. This separates "selection did something" from "mutation drifts".
+- **Family tree:** every individual (kept parents included) is a node with its body colour and links to its parents, drawn as an SVG with one row per generation.
+
+## Polish
+
+- **Toxin / growth factor** change only the hidden channels (4–15) of living cells, with a quadratic falloff from the brush centre. Visible colour and alpha are left alone, so any visible effect comes from how the rule responds to the perturbed signals.
+- **Cell inspector:** the browser recomputes one cell's forward pass on the CPU, with the same filters and weight layout as the shader. It is verified against the GPU's actual update (2e-7), so it shows exactly what that cell's copy of the network computed.
+- **Rewind** stores a snapshot every 10 steps in a 60-slot GPU buffer (copyBufferToBuffer, no CPU round trip). Resuming after a rewind truncates the newer snapshots, so history branches like an undo stack.
+- **WebGL2 fallback:**
+  - 16 channels as four RGBA32F textures, and an update pass writing 4 render targets (MRT);
+  - a life pass, with three texture sets rotated so no pass reads its own output;
+  - weights in a float texture, read 4 at a time;
+  - the same PCG hash in GLSL `uint` arithmetic, so it is checked against the same PyTorch fixtures as the WGSL.
+
+  It is limited to non-plastic models: the plastic step would need another 256 floats per cell.
+- **Testability:** pages split their frame work into `tick()`, because `requestAnimationFrame` stops in hidden tabs. Automated checks drive `tick()` directly.
