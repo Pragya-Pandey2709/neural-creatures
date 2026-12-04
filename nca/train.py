@@ -55,8 +55,9 @@ def run(model: NCA, x: torch.Tensor, steps: int, grad_ckpt: bool, genome: torch.
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--targets", default="axolotl", help="comma-separated creature names")
-    ap.add_argument("--arch", default="nca", choices=["nca", "plastic", "static"],
-                    help="nca = milestone-1 rule; plastic = Hebbian synapses; static = same net, plasticity off")
+    ap.add_argument("--arch", default="nca", choices=["nca", "plastic", "static", "homeostatic"],
+                    help="nca = milestone-1 rule; plastic = Hebbian synapses; static = same net, plasticity off; "
+                         "homeostatic = plastic with a learned per-synapse decay")
     ap.add_argument("--genome-dim", type=int, default=0, help="0 = single creature, no genome")
     ap.add_argument("--genome-noise", type=float, default=0.0,
                     help="std of noise added to genomes in training, so nearby genomes stay viable")
@@ -88,7 +89,8 @@ def main() -> None:
     if args.arch == "nca":
         model = NCA(genome_dim=args.genome_dim).to(dev)
     else:
-        model = PlasticNCA(genome_dim=args.genome_dim, plastic=args.arch == "plastic").to(dev)
+        model = PlasticNCA(genome_dim=args.genome_dim, plastic=args.arch != "static",
+                           decay=args.arch == "homeostatic").to(dev)
     params = [q for n, q in model.named_parameters()
               if args.arch != "static" or n not in ("abcd", "eta")]  # unused when plasticity is off
     genomes = None
@@ -103,7 +105,7 @@ def main() -> None:
     pool = seed_state(args.pool, args.grid)  # pool lives on CPU (~270 MB)
     # Plastic synapses are part of each pooled creature's state (fp16 to save RAM).
     pool_p = (torch.zeros(args.pool, args.grid, args.grid, model.channels, model.k, dtype=torch.float16)
-              if args.arch == "plastic" else None)
+              if args.arch in ("plastic", "homeostatic") else None)
     start, log = 0, []
 
     ck = out / "ckpt.pt"

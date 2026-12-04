@@ -5,7 +5,7 @@
 import { NCAEngine } from '../js/engine.js';
 
 export const TOL = 1e-3;
-export const CASES = ['plain', 'genome', 'plastic', 'static'];
+export const CASES = ['plain', 'genome', 'plastic', 'static', 'homeostatic'];
 
 function maxAbsDiff(a, b) {
   let m = 0;

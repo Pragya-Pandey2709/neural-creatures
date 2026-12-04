@@ -4,7 +4,8 @@
 //   P <- clip(P + eta * (A*post*z + B*z + C*post + D) * fire, -1, 1),  post = tanh(dx)
 // P (CH x K per cell) is cell state. All weights live in one buffer (storage
 // buffer count is limited to 8 per stage); offsets are substituted by JS:
-// O_W1, O_B1, O_WZ, O_W2, O_HEBB, plus CH, HID, NF, GD, K, W, H, PLASTIC (0/1).
+// O_W1, O_B1, O_WZ, O_W2, O_HEBB, plus CH, HID, NF, GD, K, W, H, PLASTIC (0/1),
+// DECAY (0/1: homeostatic variant, hebb row 5 = per-synapse decay rate).
 
 struct Params {
   step: u32,
@@ -93,6 +94,7 @@ fn update(@builtin(global_invocation_id) gid: vec3<u32>) {
       let i = c * K + q;
       var pv = plast[pb + i];
       if (PLASTIC == 1u) {
+        if (DECAY == 1u) { pv = pv * (1.0 - wts[O_HEBB + 5u * CK + i] * fire); }  // homeostatic relaxation
         let hebb = wts[O_HEBB + i] * post * z[q] + wts[O_HEBB + CK + i] * z[q]
                  + wts[O_HEBB + 2u * CK + i] * post + wts[O_HEBB + 3u * CK + i];
         pv = clamp(pv + wts[O_HEBB + 4u * CK + i] * hebb * fire, -1.0, 1.0);

@@ -36,7 +36,7 @@ export class NCAEngine {
     const consts = { CH: this.CH, HID: m.hidden, NF: m.n_filters, GD: this.GD, W: this.W, H: this.H };
     if (this.plastic) {
       Object.assign(consts, {
-        K: this.K, PLASTIC: this.arch === 'plastic' ? 1 : 0,
+        K: this.K, PLASTIC: this.arch === 'static' ? 0 : 1, DECAY: this.arch === 'homeostatic' ? 1 : 0,
         O_W1: o.w1[0], O_B1: o.b1[0], O_WZ: o.wz[0], O_W2: o.w2[0], O_HEBB: o.hebb[0],
       });
     }

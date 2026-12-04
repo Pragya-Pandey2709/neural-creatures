@@ -27,11 +27,14 @@ def export(model: NCA, out_dir: Path, name: str, grid: int, extra: dict | None =
     }
     arch = "nca"
     if isinstance(model, PlasticNCA):
-        arch = "plastic" if model.plastic else "static"
+        arch = ("homeostatic" if model.decay else "plastic") if model.plastic else "static"
         parts["wz"] = model.wz.weight.detach().cpu().numpy()  # [K][HID]
         parts["w2"] = model.w2.weight.detach().cpu().numpy()  # [CH][K]
-        # hebb = [A, B, C, D, sigmoid(eta)], each [CH][K]
-        parts["hebb"] = torch.cat([model.abcd, torch.sigmoid(model.eta)[None]]).detach().cpu().numpy()
+        # hebb = [A, B, C, D, sigmoid(eta)] (+ sigmoid(lambda) for homeostatic), each [CH][K]
+        rows = [model.abcd, torch.sigmoid(model.eta)[None]]
+        if model.decay:
+            rows.append(torch.sigmoid(model.lam)[None])
+        parts["hebb"] = torch.cat(rows).detach().cpu().numpy()
     else:
         parts["w2"] = model.w2.weight.detach().cpu().numpy()  # [CH][HID]
     offsets, chunks, pos = {}, [], 0
@@ -65,7 +68,8 @@ def load(path: Path, arch: str | None = None) -> NCA:
     sd = torch.load(path, map_location="cpu", weights_only=True)
     genome_dim = sd["w1.weight"].shape[1] - CHANNELS * N_FILTERS
     if "abcd" in sd:
-        m = PlasticNCA(CHANNELS, HIDDEN, FIRE_RATE, genome_dim=genome_dim, plastic=arch != "static")
+        m = PlasticNCA(CHANNELS, HIDDEN, FIRE_RATE, genome_dim=genome_dim, plastic=arch != "static",
+                       decay="lam" in sd)
     else:
         m = NCA(CHANNELS, HIDDEN, FIRE_RATE, genome_dim=genome_dim)
     m.load_state_dict(sd)

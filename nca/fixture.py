@@ -60,9 +60,9 @@ def reference_run(model: NCA, x: torch.Tensor, steps: int, seed: int, start_step
     return (x, p) if isinstance(model, PlasticNCA) else x
 
 
-def random_plastic(plastic: bool, seed: int = 2) -> PlasticNCA:
+def random_plastic(plastic: bool, seed: int = 2, decay: bool = False) -> PlasticNCA:
     torch.manual_seed(seed)
-    m = PlasticNCA(plastic=plastic)
+    m = PlasticNCA(plastic=plastic, decay=decay)
     torch.nn.init.normal_(m.w2.weight, std=0.05)
     with torch.no_grad():
         # Plasticity strong enough to matter within 64 steps, but not chaotic:
@@ -70,6 +70,8 @@ def random_plastic(plastic: bool, seed: int = 2) -> PlasticNCA:
         # exponentially and no two implementations can agree.
         m.abcd.normal_(0, 0.2)
         m.eta.fill_(-2.0)
+        if decay:
+            m.lam.uniform_(-3.0, -1.0)  # strong enough decay to matter in 64 steps
     return m.eval()
 
 
@@ -109,6 +111,7 @@ def main() -> None:
     # Plastic cases on a smaller grid: 256 synapses per cell make fixtures large.
     write_case(out / "plastic", random_plastic(True), 24, None, False)
     write_case(out / "static", random_plastic(False), 24, None, False)
+    write_case(out / "homeostatic", random_plastic(True, decay=True), 24, None, False)
     print(f"wrote fixtures to {out}")
 
 

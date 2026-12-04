@@ -15,6 +15,7 @@ Cell update (per cell):
     pre = tanh(Wz h)                                fixed, K = 16 units
     dx  = (W2 + P_cell) pre                         P_cell is plastic, 16 x K
     P_cell <- clip(P_cell + Hebbian(post = tanh(dx), pre), -PCLIP, PCLIP)
+    (homeostatic variant: P_cell <- clip((1 - lambda) P_cell + Hebbian, ...))
 
 The non-plastic control is the *same* network with the Hebbian update switched
 off (P stays 0), so the comparison isolates plasticity, not network size.
@@ -34,7 +35,7 @@ PCLIP = 1.0
 
 class PlasticNCA(NCA):
     def __init__(self, channels: int = CHANNELS, hidden: int = HIDDEN, fire_rate: float = FIRE_RATE,
-                 genome_dim: int = 0, plastic: bool = True, k: int = K):
+                 genome_dim: int = 0, plastic: bool = True, k: int = K, decay: bool = False):
         super().__init__(channels, hidden, fire_rate, genome_dim)
         self.k = k
         self.plastic = plastic
@@ -44,6 +45,12 @@ class PlasticNCA(NCA):
         # Per-synapse plasticity coefficients, small at start so training begins near-static.
         self.abcd = nn.Parameter(torch.randn(4, channels, k) * 0.01)
         self.eta = nn.Parameter(torch.full((channels, k), -3.0))  # passed through sigmoid -> ~0.05
+        # Homeostatic variant: each synapse also relaxes toward 0 at a learned
+        # rate lambda (sigmoid(-5) ~ 0.007 per firing at start), so potentiation
+        # has a resting point instead of running into the clip.
+        self.decay = decay
+        if decay:
+            self.lam = nn.Parameter(torch.full((channels, k), -5.0))
 
     @property
     def n_plastic(self) -> int:
@@ -69,6 +76,8 @@ class PlasticNCA(NCA):
             a, bb, c, d = self.abcd
             dp = (a * post[..., :, None] * z[..., None, :] + bb * z[..., None, :] + c * post[..., :, None] + d)
             # Only cells that fired this step learn (same clock as their state update).
+            if self.decay:
+                p = p * (1 - torch.sigmoid(self.lam) * fm[..., None])
             p = (p + torch.sigmoid(self.eta) * dp * fm[..., None]).clamp(-PCLIP, PCLIP)
         x = x + dx.permute(0, 3, 1, 2) * fire_mask
         life = (pre_alive & self.alive(x)).to(x.dtype)
