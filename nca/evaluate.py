@@ -23,6 +23,7 @@ from PIL import Image
 
 from .export import load, load_genomes
 from .model import NCA, seed_state
+from .plastic import PlasticNCA
 from .targets import padded_target
 from .train import circle_damage
 
@@ -78,6 +79,27 @@ def damage(kind: str, x: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
     return x * keep
 
 
+class PackedPlastic(torch.nn.Module):
+    """Steps a PlasticNCA with its synapses packed as extra state channels.
+
+    State = [16 cell channels | CH*K plastic synapses], so cloning, wounding
+    (which zeroes every channel, synapses included, as in training) and the
+    metrics (which read only RGBA/alpha) work unchanged.
+    """
+
+    def __init__(self, model: PlasticNCA):
+        super().__init__()
+        self.model = model
+        self.channels = model.channels + model.channels * model.k
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        b, _, h, w = x.shape
+        m = self.model
+        p = x[:, m.channels :].permute(0, 2, 3, 1).reshape(b, h, w, m.channels, m.k)
+        y, p = m(x[:, : m.channels], None, None, p)
+        return torch.cat([y, p.reshape(b, h, w, -1).permute(0, 3, 1, 2)], dim=1)
+
+
 class Conditioned(torch.nn.Module):
     """A genome model with its genome fixed, so it steps like a plain NCA."""
 
@@ -120,6 +142,7 @@ def main() -> None:
     ap.add_argument("--long", type=int, default=2000, help="steps for the long-term stability test")
     ap.add_argument("--regen-steps", type=int, default=300)
     ap.add_argument("--out", default="results/axolotl")
+    ap.add_argument("--arch", default=None, help="'static' for a plastic-architecture control checkpoint")
     ap.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
     a = ap.parse_args()
     out = Path(a.out)
@@ -127,7 +150,16 @@ def main() -> None:
     dev = torch.device(a.device)
     torch.manual_seed(1)
     gen = torch.Generator().manual_seed(1)
-    model = load(Path(a.ckpt)).to(dev)
+    model = load(Path(a.ckpt), a.arch).to(dev)
+    n_ch = model.channels
+    if isinstance(model, PlasticNCA):
+        model = PackedPlastic(model)
+        n_ch = model.channels
+
+    def seed(n: int) -> torch.Tensor:
+        x = seed_state(n, a.grid, device=dev)  # plastic synapses (extra channels) start at 0
+        return torch.cat([x, x.new_zeros(n, n_ch - x.shape[1], a.grid, a.grid)], dim=1)
+
     genomes = load_genomes(Path(a.ckpt))
     if genomes:
         model = Conditioned(model, torch.tensor(genomes[a.target], device=dev)[None])
@@ -136,7 +168,7 @@ def main() -> None:
     empty = float((target**2).mean())  # error of an empty canvas: the scale for "relative error"
 
     # 1. Growth from a single seed, then long-term persistence.
-    x = seed_state(a.n, a.grid, device=dev)
+    x = seed(a.n)
     x, curve = grow(model, x, a.long, target, every=10)
     curve = torch.stack(curve)  # (long/10, n)
     at = lambda s: curve[s // 10 - 1]
@@ -158,7 +190,7 @@ def main() -> None:
     #    of an intact creature is not counted against healing);
     #    success = r >= 0.9 at the end, i.e. 90% of the error the wound caused is gone.
     #    Wounds that removed < 10% of the living cells (a slash that missed) are excluded.
-    base = seed_state(a.n, a.grid, device=dev)
+    base = seed(a.n)
     base, _ = grow(model, base, 300, target, every=300)
     pre = mse(base, target).cpu()
     alive_pre = (base[:, 3] > 0.1).float().sum(dim=(1, 2)).cpu()
@@ -209,7 +241,7 @@ def main() -> None:
             filmstrip(frames, out / "regen_half.png")
 
     # Growth filmstrip.
-    y = seed_state(1, a.grid, device=dev)
+    y = seed(1)
     frames, done = [y], 0
     for s in (10, 20, 30, 40, 60, 100):
         y, _ = grow(model, y, s - done, target, every=1000)
