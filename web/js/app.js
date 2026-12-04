@@ -1,7 +1,9 @@
 // UI for the live creature: loads the trained rule, runs it every frame with
-// WebGPU, renders the state buffer, and turns pointer drags into wounds.
+// WebGPU (or the WebGL2 fallback), renders the state, and turns pointer drags
+// into wounds.
+import { GLEngine, GLRenderer } from './gl-engine.js';
 import { inspectCell } from './inspect.js';
-import { CanvasRenderer, loadEngine } from './renderer.js';
+import { CanvasRenderer, loadModel, makeEngine } from './renderer.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -15,17 +17,26 @@ function showFallback(msg) {
   $('hint').hidden = true;
 }
 
-async function main() {
-  if (!navigator.gpu) {
-    showFallback('This page needs WebGPU (Chrome/Edge 113+, Safari 26+, or Firefox 141+ on Windows).<br>A WebGL2 fallback is on the roadmap.');
-    return;
+/** WebGPU when available, otherwise WebGL2 (?gl forces the fallback). */
+async function createBackend(model) {
+  const adapter = !params.has('gl') && await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (adapter) {
+    const device = await adapter.requestDevice();
+    device.lost.then((info) => showFallback(`The GPU device was lost (${info.message}). Reload to restart.`));
+    const eng = makeEngine(device, model);
+    return { eng, view: new CanvasRenderer(device, eng, canvas, model.renderSrc), backend: 'WebGPU' };
   }
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) { showFallback('No WebGPU adapter is available on this device.'); return; }
-  const device = await adapter.requestDevice();
-  device.lost.then((info) => showFallback(`The GPU device was lost (${info.message}). Reload to restart.`));
+  const gl = canvas.getContext('webgl2', { antialias: false });
+  if (!gl) throw new Error('This page needs WebGPU or WebGL2.');
+  const eng = new GLEngine(gl, model, { seed: (Math.random() * 2 ** 32) >>> 0 });
+  return { eng, view: new GLRenderer(eng, canvas), backend: 'WebGL2' };
+}
 
-  const { eng, meta, renderSrc } = await loadEngine(device, modelName);
+async function main() {
+  const model = await loadModel(modelName);
+  const { meta } = model;
+  const { eng, view, backend } = await createBackend(model);
+  $('backend').textContent = backend;
   // Genome models: one button per species; picking one sets the genome every
   // cell reads and plants a fresh seed.
   let rewound = null; // index of the snapshot being viewed, or null when live
@@ -51,8 +62,6 @@ async function main() {
     eng.reset();
   }
 
-  // The renderer reads the engine's state buffer directly.
-  const view = new CanvasRenderer(device, eng, canvas, renderSrc);
 
   const ui = {
     running: true,
