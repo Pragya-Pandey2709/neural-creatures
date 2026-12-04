@@ -41,10 +41,22 @@
       <span>Speed <output id="speedOut">2</output> steps/frame</span>
       <input id="speed" type="range" min="1" max="16" value="2">
     </label>
+    <fieldset class="seg" role="radiogroup" aria-label="Tool">
+      <legend>Tool (drag on the creature)</legend>
+      <label><input type="radio" name="tool" value="0" checked> Cut</label>
+      <label><input type="radio" name="tool" value="1"> Toxin</label>
+      <label><input type="radio" name="tool" value="2"> Growth factor</label>
+      <label><input type="radio" name="tool" value="inspect"> Inspect cell</label>
+    </fieldset>
     <label class="slider">
-      <span>Wound size <output id="brushOut">4</output> cells</span>
+      <span>Brush size <output id="brushOut">4</output> cells</span>
       <input id="brush" type="range" min="1" max="12" value="4">
     </label>
+    <label class="slider">
+      <span>Rewind <output id="rewindOut">live</output></span>
+      <input id="rewind" type="range" min="0" max="0" value="0" aria-describedby="rewindHelp">
+    </label>
+    <p class="small" id="rewindHelp">The last 600 steps are kept on the GPU. Drag back to rewind; press Play to continue from there.</p>
     <fieldset class="seg" role="radiogroup" aria-label="View">
       <legend>View</legend>
       <label><input type="radio" name="mode" value="0" checked> Creature</label>
@@ -60,13 +72,25 @@
         <option value="13">13, 14, 15</option>
       </select>
     </label>
+    <section id="inspector" class="inspector" hidden aria-live="polite">
+      <h2>Cell <output id="inspXY"></output></h2>
+      <p class="small">What this one cell holds, and what its copy of the network is computing right now.</p>
+      <h3>16 channels (RGBA + 12 morphogens)</h3>
+      <svg id="inspChannels" viewBox="0 0 256 70" role="img" aria-label="Channel values"></svg>
+      <div id="inspNet">
+        <h3>128 hidden units (ReLU)</h3>
+        <svg id="inspHidden" viewBox="0 0 256 20" role="img" aria-label="Hidden unit activations"></svg>
+        <h3>Proposed change to each channel</h3>
+        <svg id="inspUpdate" viewBox="0 0 256 70" role="img" aria-label="Proposed update"></svg>
+      </div>
+    </section>
     <dl class="stats">
       <div><dt>Step</dt><dd id="stStep">0</dd></div>
       <div><dt>Living cells</dt><dd id="stAlive">1</dd></div>
       <div><dt>Steps/s</dt><dd id="stRate">-</dd></div>
     </dl>
     <p class="small">Keys: <kbd>Space</kbd> pause, <kbd>.</kbd> step, <kbd>R</kbd> reseed, <kbd>V</kbd> cycle views.
-      Shift-click (or long-press) plants a new seed cell.</p>
+      Shift-click (or long-press) plants a new seed cell. <a href="evolve.html">Breed creatures →</a></p>
   </aside>
 </main>
 

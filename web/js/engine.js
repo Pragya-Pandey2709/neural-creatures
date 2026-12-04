@@ -58,6 +58,7 @@ export class NCAEngine {
       return b;
     };
     const w = model.weights;
+    this.weights = w; // kept for the CPU-side cell inspector
     if (this.plastic) {
       this.wts = mk(w);
       this.plastBuf = device.createBuffer({ size: cells * this.CH * this.K * 4, usage: S | CD | CS });
@@ -114,6 +115,7 @@ export class NCAEngine {
     if (this.plastic) this.device.queue.writeBuffer(this.plastBuf, 0, new Float32Array(this.W * this.H * this.CH * this.K));
     this.plantSeed(x, y);
     this.stepCount = 0;
+    this.clearHistory();
   }
 
   plantSeed(x, y) {
@@ -170,6 +172,48 @@ export class NCAEngine {
     }
     pass.end();
     this.device.queue.submit([enc.finish()]);
+  }
+
+  /**
+   * Rewind support: a ring of past states kept on the GPU (no CPU round trip).
+   * snapshot() appends the current state; restore(k) copies snapshot k back.
+   */
+  enableHistory(slots = 60) {
+    const size = this.stateBuf.size;
+    this.hist = { slots, size, count: 0, head: 0, steps: [],
+      buf: this.device.createBuffer({ size: size * slots, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC }) };
+  }
+
+  snapshot() {
+    const h = this.hist;
+    const enc = this.device.createCommandEncoder();
+    enc.copyBufferToBuffer(this.stateBuf, 0, h.buf, h.head * h.size, h.size);
+    this.device.queue.submit([enc.finish()]);
+    h.steps[h.head] = this.stepCount;
+    h.head = (h.head + 1) % h.slots;
+    h.count = Math.min(h.count + 1, h.slots);
+  }
+
+  /** k = 0 is the oldest kept snapshot, count - 1 the newest. Returns its step number. */
+  restore(k) {
+    const h = this.hist;
+    const slot = (h.head - h.count + k + h.slots) % h.slots;
+    const enc = this.device.createCommandEncoder();
+    enc.copyBufferToBuffer(h.buf, slot * h.size, this.stateBuf, 0, h.size);
+    this.device.queue.submit([enc.finish()]);
+    this.stepCount = h.steps[slot];
+    return this.stepCount;
+  }
+
+  /** Forget snapshots newer than k (after rewinding and resuming, history branches). */
+  truncateHistory(k) {
+    const h = this.hist;
+    h.head = (h.head - h.count + k + 1 + h.slots) % h.slots;
+    h.count = k + 1;
+  }
+
+  clearHistory() {
+    if (this.hist) Object.assign(this.hist, { count: 0, head: 0 });
   }
 
   /** Copy a buffer (default: the state, [H][W][CH] float32) back to the CPU. */
