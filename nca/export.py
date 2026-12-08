@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .model import ALIVE_THRESHOLD, CHANNELS, FILTERS, FIRE_RATE, HIDDEN, N_FILTERS, NCA
+from .model import ALIVE_THRESHOLD, CHANNELS, FILTERS, FIRE_RATE, N_FILTERS, NCA
 from .plastic import PlasticNCA
 
 
@@ -67,11 +67,12 @@ def load(path: Path, arch: str | None = None) -> NCA:
     """Load a state dict; the architecture is inferred (plastic vs static must be given)."""
     sd = torch.load(path, map_location="cpu", weights_only=True)
     genome_dim = sd["w1.weight"].shape[1] - CHANNELS * N_FILTERS
+    hidden = sd["w1.weight"].shape[0]
     if "abcd" in sd:
-        m = PlasticNCA(CHANNELS, HIDDEN, FIRE_RATE, genome_dim=genome_dim, plastic=arch != "static",
+        m = PlasticNCA(CHANNELS, hidden, FIRE_RATE, genome_dim=genome_dim, plastic=arch != "static",
                        decay="lam" in sd)
     else:
-        m = NCA(CHANNELS, HIDDEN, FIRE_RATE, genome_dim=genome_dim)
+        m = NCA(CHANNELS, hidden, FIRE_RATE, genome_dim=genome_dim)
     m.load_state_dict(sd)
     return m.eval()
 

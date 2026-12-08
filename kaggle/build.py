@@ -19,7 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 _ids = itertools.count()
-MODULES = ["__init__.py", "model.py", "plastic.py", "targets.py", "train.py", "export.py", "evaluate.py"]
+MODULES = ["__init__.py", "model.py", "plastic.py", "targets.py", "train.py", "export.py", "evaluate.py",
+           "species_eval.py"]
 
 
 def cell(src: str, kind: str = "code") -> dict:
@@ -35,6 +36,8 @@ def main() -> None:
     ap.add_argument("--run", default="m2")
     ap.add_argument("--name", default="creatures", help="exported model name")
     ap.add_argument("--grid", type=int, default=48)
+    ap.add_argument("--eval-targets", default="",
+                    help="comma-separated species: after training, run nca.evaluate for each (+ species_eval)")
     ap.add_argument("train_args", nargs=argparse.REMAINDER)
     a = ap.parse_args()
     targs = [t for t in a.train_args if t != "--"]
@@ -53,6 +56,13 @@ def main() -> None:
     cells.append(cell(f"!python -m nca.export --ckpt {run_dir}/model.pt --name {a.name} "
                       f"--out /kaggle/working/export --grid {a.grid}{export_arch}\n"
                       f"!rm -f {run_dir}/ckpt.pt  # keep outputs small\n!ls -la /kaggle/working/*"))
+    if a.eval_targets:
+        # Measure on the same GPU right after training (local RAM is scarce on the shared Mac).
+        res = "/kaggle/working/results"
+        cmds = [f"!python -m nca.evaluate --device cuda --ckpt {run_dir}/model.pt --target {t} --out {res}/{t}"
+                for t in a.eval_targets.split(",")]
+        cmds.append(f"!python -m nca.species_eval --device cuda --ckpt {run_dir}/model.pt --out {res}")
+        cells.append(cell("\n".join(cmds)))
     nb = {"cells": cells, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3"}},
           "nbformat": 4, "nbformat_minor": 5}
     (out / "notebook.ipynb").write_text(json.dumps(nb, indent=1))

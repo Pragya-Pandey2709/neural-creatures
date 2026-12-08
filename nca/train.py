@@ -68,6 +68,9 @@ def main() -> None:
     ap.add_argument("--max-steps", type=int, default=72)
     ap.add_argument("--iters", type=int, default=3000)
     ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--hidden", type=int, default=128, help="hidden units of the per-cell MLP")
+    ap.add_argument("--stratify", action="store_true",
+                    help="equal number of samples per species in every batch (multi-species runs)")
     ap.add_argument("--pool", type=int, default=1024)
     ap.add_argument("--damage", type=int, default=3, help="samples per batch damaged")
     ap.add_argument("--lr", type=float, default=2e-3)
@@ -87,7 +90,7 @@ def main() -> None:
     names = args.targets.split(",")
     targets = torch.from_numpy(np.stack([padded_target(n, args.grid, args.size) for n in names])).to(dev)
     if args.arch == "nca":
-        model = NCA(genome_dim=args.genome_dim).to(dev)
+        model = NCA(hidden=args.hidden, genome_dim=args.genome_dim).to(dev)
     else:
         model = PlasticNCA(genome_dim=args.genome_dim, plastic=args.arch != "static",
                            decay=args.arch == "homeostatic").to(dev)
@@ -144,7 +147,13 @@ def main() -> None:
 
     t0 = time.time()
     for i in range(start, args.iters):
-        idx = np_rng.choice(args.pool, args.batch, replace=False)
+        if args.stratify:
+            # batch/len(names) slots from each species' share of the pool (slot i belongs to species i % n).
+            per = args.batch // len(names)
+            idx = np.concatenate([np_rng.choice(np.arange(k, args.pool, len(names)), per, replace=False)
+                                  for k in range(len(names))])
+        else:
+            idx = np_rng.choice(args.pool, args.batch, replace=False)
         x = pool[idx].to(dev)
         target = targets[species[idx].to(dev)]
         with torch.no_grad():
