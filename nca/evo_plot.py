@@ -14,7 +14,13 @@ LABEL = {"size": "size (living cells)", "symmetry": "left-right symmetry", "redn
 
 
 def main() -> None:
-    r = json.loads(Path("results/evolution.json").read_text())
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--inp", default="results/evolution.json")
+    ap.add_argument("--out", default="results/evolution.svg")
+    a = ap.parse_args()
+    r = json.loads(Path(a.inp).read_text())
     W, H, L, B, T = 300, 190, 46, 30, 26
     panels = []
     for pi, (t, modes) in enumerate(r["traits"].items()):
@@ -47,8 +53,8 @@ def main() -> None:
               f'fill="{COL["random"]}"/><text x="188" y="10">random parents (control)</text></g>')
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {2 * W} {2 * H + 24}" font-family="sans-serif" '
            f'font-size="11" fill="#555"><rect width="100%" height="100%" fill="white"/>{"".join(panels)}{legend}</svg>')
-    Path("results/evolution.svg").write_text(svg)
-    print("wrote results/evolution.svg")
+    Path(a.out).write_text(svg)
+    print(f"wrote {a.out}")
 
 
 if __name__ == "__main__":

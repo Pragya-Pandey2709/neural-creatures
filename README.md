@@ -84,7 +84,7 @@ The first version (v1) was 128 hidden units, 5,000 iterations at batch 8 on the 
 - **4× the training** (12,000 iterations at batch 16 on a Kaggle T4, pool 2,048 with 512 per species);
 - **192 hidden units** instead of 128.
 
-M2V2A_ABLATION
+An ablation that separates capacity from training budget (v2a: the same changes with 128 hidden units) is queued on Kaggle; its results will be added here.
 
 **v2 per species** (11,392 → 17,088 parameters; same evaluation protocol as milestone 1, 64 creatures per test, on the T4; [results/creatures_v2/](results/creatures_v2)):
 
@@ -166,20 +166,24 @@ Training rollouts last at most 72 steps, so the learned rule was never asked to 
 
 Genomes are 8 numbers, so breeding is simple: a child takes each gene from one parent at random (**uniform crossover**) and then gets Gaussian **mutation** (σ = 0.15 per gene by default). On `/evolve.html` six dishes grow side by side. You pick two parents to breed (or one to mutate), and a **family tree** records every creature with its body colour and parents. **Auto-evolution** runs truncation selection for a trait you choose: grow each creature for 200 steps, score it, keep the best two, breed four children.
 
-`nca/evolve.py` runs the same algorithm offline. It uses the same trait code; `tests/test_traits.py` runs the browser's JavaScript in Node and checks it matches Python. It compares selection on the trait against a control that picks parents at random. Setup: 6 individuals, 20 generations, 3 seeds, starting from the 4 trained species plus 2 hybrids ([results/evolution.json](results/evolution.json)):
+`nca/evolve.py` runs the same algorithm offline. It uses the same trait code; `tests/test_traits.py` runs the browser's JavaScript in Node and checks it matches Python. It compares selection on the trait against a control that picks parents at random. Setup: 6 individuals, 20 generations, 3 seeds, starting from the 4 trained species plus 2 hybrids.
 
-![evolution: selection vs random parents](results/evolution.svg)
+**With the shipped v2 model** ([results/evolution_v2.json](results/evolution_v2.json)):
 
-| trait | gen 0 (best) | gen 20, selection (mean of 3 seeds) | gen 20, random parents |
-|---|---|---|---|
-| size (living cells) | 332 | **1,902** | 1,055 |
-| redness | 0.57 | **0.85** | 0.27 |
-| elongation (height / width) | 2.81 | **4.26** | 1.81 |
-| left-right symmetry | 0.93 | **0.93** (kept) | 0.63 (lost) |
+![evolution with the v2 model: selection vs random parents](results/evolution_v2.svg)
 
-- **Selection works on every trait.** Symmetry can't improve much from 0.93, but without selection it decays: mutations mostly break symmetry.
-- **Selecting for size grows tumours.** The fastest way to get "more living cells" is to lose growth control, and creatures turn into blobs that fill most of the dish (1,902 of 2,304 cells). Mutation alone drifts that way too (1,055 with random parents), so overgrowth is the rule's natural failure mode. Selecting for a body plan, not raw size, is the obvious next fitness function.
-- Fitness here is measured once, at step 200. Long-run stability is not selected for, and many evolved bodies drift afterwards, like the milestone 2 species.
+| trait | gen 0 (best) | gen 20, selection (mean of 3 seeds) | gen 20, random parents | same test on the v1 model (selection / random) |
+|---|---|---|---|---|
+| size (living cells) | 351 | **2,259** | 925 | 1,902 / 1,055 |
+| redness | 0.57 | **0.67** | 0.11 | 0.85 / 0.27 |
+| elongation (height / width) | 2.80 | **2.97** | 2.12 | 4.26 / 1.81 |
+| left-right symmetry | 0.99 | **0.99** (kept) | 0.64 (lost) | 0.93 / 0.63 |
+
+- **Selection beats random parents on every trait, with both models.** Symmetry can't improve from 0.99, but without selection mutations destroy it.
+- **The v2 genome space is stiffer.** Redness and elongation move far less under selection than with v1 (elongation +6% vs +52%). v2's creatures are much more stable and accurate (milestone 2), and the same robustness that makes them hold their shape resists being pushed into new shapes. Raw size is the exception.
+- **Selecting for size grows tumours.** The fastest way to get "more living cells" is to lose growth control. Creatures turn into blobs that fill nearly the whole dish (2,259 of 2,304 cells). Mutation alone drifts that way too (925 with random parents), so overgrowth is the rule's natural failure mode.
+- Fitness here is measured once, at step 200, so long-run stability is not selected for.
+- The v2 run ran on a Kaggle CPU notebook because the shared Mac was swapping (`kaggle/build_eval.py --evolve --no-gpu`). The v1 run ([chart](results/evolution.svg)) ran on the Mac.
 
 ## Also in the browser
 - **Tools:** cut, **toxin** (pushes the hidden morphogen channels of living cells down) and **growth factor** (pushes them up). Whether the body copes is up to the learned rule; nothing is scripted.
