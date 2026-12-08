@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 _ids = itertools.count()
 MODULES = ["__init__.py", "model.py", "plastic.py", "targets.py", "train.py", "export.py", "evaluate.py",
-           "species_eval.py"]
+           "species_eval.py", "evolve.py"]
 
 
 def cell(src: str, kind: str = "code") -> dict:

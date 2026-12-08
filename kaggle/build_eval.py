@@ -1,6 +1,6 @@
 """Bundle nca/ plus trained checkpoints into a Kaggle notebook that runs nca/evaluate.py.
 
-Used when the local GPU is busy: the checkpoints (~50 KB each) are embedded
+Used when the local machine is busy: the checkpoints (~50 KB each) are embedded
 as base64, the notebook evaluates each one on a T4 with the same protocol,
 and writes results/<name>/metrics.json (+ filmstrips) to /kaggle/working.
 
@@ -23,6 +23,9 @@ def main() -> None:
     ap.add_argument("--user", required=True)
     ap.add_argument("--run", default="eval")
     ap.add_argument("models", nargs="+", help="name=path/to/model.pt:arch")
+    ap.add_argument("--evolve", action="store_true",
+                    help="run nca.evolve (CPU) on the first model instead of nca.evaluate; embeds its genomes.pt")
+    ap.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=True)
     a = ap.parse_args()
     out = ROOT / "kaggle" / "out" / a.run
     out.mkdir(parents=True, exist_ok=True)
@@ -34,8 +37,14 @@ def main() -> None:
         name, rest = spec.split("=", 1)
         path, arch = rest.rsplit(":", 1)
         b64 = base64.b64encode((ROOT / path).read_bytes()).decode()
-        cells.append(cell(f"import base64; open('ckpt/{name}.pt', 'wb').write(base64.b64decode('{b64}'))"))
-        cells.append(cell(f"!python -m nca.evaluate --device cuda --ckpt ckpt/{name}.pt --arch {arch} "
+        cells.append(cell(f"!mkdir -p ckpt/{name}\nimport base64; open('ckpt/{name}/model.pt', 'wb').write(base64.b64decode('{b64}'))"))
+        if a.evolve:
+            g64 = base64.b64encode((ROOT / path).with_name("genomes.pt").read_bytes()).decode()
+            cells.append(cell(f"open('ckpt/{name}/genomes.pt', 'wb').write(base64.b64decode('{g64}'))"))
+            cells.append(cell(f"!python -m nca.evolve --device cpu --ckpt ckpt/{name}/model.pt "
+                              f"--out /kaggle/working/evolution.json"))
+            break
+        cells.append(cell(f"!python -m nca.evaluate --device cuda --ckpt ckpt/{name}/model.pt --arch {arch} "
                           f"--out /kaggle/working/results/{name}"))
     nb = {"cells": cells, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3"}},
           "nbformat": 4, "nbformat_minor": 5}
@@ -43,7 +52,7 @@ def main() -> None:
     (out / "kernel-metadata.json").write_text(json.dumps({
         "id": f"{a.user}/neural-creatures-{a.run}", "title": f"neural-creatures-{a.run}",
         "code_file": "notebook.ipynb", "language": "python", "kernel_type": "notebook", "is_private": True,
-        "enable_gpu": True, "enable_internet": False, "dataset_sources": [], "competition_sources": [],
+        "enable_gpu": a.gpu, "enable_internet": False, "dataset_sources": [], "competition_sources": [],
         "kernel_sources": [],
     }, indent=1))
     print(f"wrote {out}")

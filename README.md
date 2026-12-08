@@ -2,16 +2,34 @@
 
 Creatures made of **neural cellular automata** that grow from a single cell and heal when you cut them. They run live on your GPU in the browser.
 
-Every cell runs the same ~10,000-parameter neural network and sees only its immediate neighbours. No cell stores a picture of the creature: the body is an emergent property of local decisions, like an embryo. Everything on screen is that network computing in real time with WebGPU compute shaders, not an animation.
+Every cell runs the same small neural network (10,000–17,000 parameters) and sees only its immediate neighbours. No cell stores a picture of the creature: the body is an emergent property of local decisions, like an embryo. Everything on screen is that network computing in real time with WebGPU compute shaders, not an animation.
 
-> Status:
-> - **Milestone 1** (grow and regenerate) is complete.
-> - **Milestone 2** (one network, four genome-coded species, plus a live morphogen view) is complete, with weaker persistence; see its results.
-> - **Milestone 3** (Hebbian-plastic cells vs a static control, plus one homeostatic-decay fix) is complete, with an honest negative result: plasticity did not improve healing of unseen wounds; see its results.
-> - **Milestone 4** (breeding, family tree, auto-evolution) is complete, with measured selection results.
-> - **Polish:** toxin and growth-factor brushes, cell inspector, rewind and a WebGL2 fallback.
->
-> See [DESIGN.md](DESIGN.md).
+## Try it
+
+```bash
+make setup && make serve        # then open http://localhost:8790
+```
+
+| Page | What to do |
+|---|---|
+| **`/` Creatures** | Watch one of four animals grow from a single cell. Drag across it to cut it and watch it heal. You can also drip toxin or growth factor, click a cell to inspect its network, switch to the *Morphogens* view to see the hidden chemical signals, or rewind time. |
+| **`/evolve.html` Breed** | Pick two parents to breed (crossover and mutation of their 8-number genomes), follow the family tree, or let auto-evolution select for size, symmetry, redness or elongation. |
+| **`/compare.html` Plastic vs static** | Two axolotls receive the same wound: one with cells whose synapses rewire during life, one without. The measured recovery curves sit underneath. |
+
+It needs a WebGPU browser (Chrome/Edge 113+, Safari 26+); other browsers fall back to WebGL2. `?model=axolotl` shows the single-species model from milestone 1.
+
+## Headline results (all measured; details below)
+
+| | Result |
+|---|---|
+| Growth and persistence (axolotl) | Grows from one cell to **0.15% relative error by step 200**, and is still at 0.19% after 2,000 steps (64 seeds). |
+| Healing wounds it never trained on | **91%** of half-body amputations and **100%** of slashes healed within 300 steps. |
+| One network, four species | Each 8-number genome grows its own body: own-target error 0.0003–0.0006 vs ≥ 0.40 against the other species. All four are stable for 2,000 steps and heal 64–100% of unseen half amputations (v1: 20–28%). |
+| Plastic vs static cells | **Negative result.** Lifetime Hebbian plasticity healed unseen amputations *less* often (56%; 61% with learned decay) than the identical static network (81%). The failure mechanism was measured: synapses saturate. |
+| Evolution | Selection beat random-parent controls on all four traits. Selecting for size breeds tumour-like overgrowth. |
+| Browser = PyTorch | WebGPU and WebGL2 engines match PyTorch within ≤ 7.3e-6 after 64 steps on the same hashed update schedule. About 2,760 steps/s on an M1. |
+
+**What's new here, to our knowledge:** we found no prior work that puts lifetime Hebbian-plastic synapses *inside* a neural cellular automaton's per-cell update rule and measures recovery from unseen damage against a matched static control. It is combined with a crossable genome and live in-browser breeding. (Short literature check in [DESIGN.md](DESIGN.md); this is a portfolio project, not a peer-reviewed claim.)
 
 ![growth](results/axolotl/growth.png)
 
@@ -55,41 +73,47 @@ All numbers come from `make eval` (`nca/evaluate.py`, deterministic seeds; raw o
 
 ## Measured results (milestone 2: one network, four species)
 
-One shared rule (11,392 parameters) plus one learned 8-number **genome** per species: axolotl, sea star, planarian and hydra, all famous regenerators. It was trained for 5,000 iterations (about 2.5 h wall-clock on the shared M1) with genome noise σ = 0.05, so that nearby genomes stay viable. Numbers come from `nca/species_eval.py` and `nca/evaluate.py --target <species>` ([results/creatures/](results/creatures)).
+One shared rule plus one learned 8-number **genome** per species. The species are axolotl, sea star, planarian and hydra, all famous regenerators. The genome is appended to every cell's input, the way every cell carries the same DNA. Genome noise (σ = 0.05) during training keeps nearby genomes viable, which milestone 4 relies on.
 
-![four species from one network](results/creatures/species.png)
+![four species from one network](results/creatures_v2/species.png)
 
-**Each genome grows its own body.** Median relative error after 300 steps (n = 32 per species); the diagonal is the creature's own target:
+### v1, then v2: closing the healing gap
 
-| grown with genome of ↓ / compared to → | axolotl | starfish | planarian | hydra |
-|---|---|---|---|---|
-| axolotl | **0.018** | 1.05 | 0.77 | 1.32 |
-| starfish | 0.79 | **0.018** | 1.02 | 1.60 |
-| planarian | 0.38 | 0.67 | **0.014** | 0.59 |
-| hydra | 0.53 | 0.85 | 0.47 | **0.035** |
+The first version (v1) was 128 hidden units, 5,000 iterations at batch 8 on the shared M1. It grew four distinct species but healed poorly and drifted. v2 changed three things, all principled rather than tuned:
+- **stratified batches**, so every batch holds equal samples from each species (v1 sampled at random, so each species got about a quarter of the signal, with high variance);
+- **4× the training** (12,000 iterations at batch 16 on a Kaggle T4, pool 2,048 with 512 per species);
+- **192 hidden units** instead of 128.
 
-**Genome space is continuous.** These are creatures grown from genomes interpolated between two species. Nothing here was in the training data; the in-between bodies are the rule's own extrapolation:
+M2V2A_ABLATION
 
-![planarian to hydra](results/creatures/interp_planarian_hydra.png)
-![axolotl to starfish](results/creatures/interp_axolotl_starfish.png)
+**v2 per species** (11,392 → 17,088 parameters; same evaluation protocol as milestone 1, 64 creatures per test, on the T4; [results/creatures_v2/](results/creatures_v2)):
 
-**Growth, persistence and healing per species** (same protocol as milestone 1: 64 creatures per test):
+| species | rel. error step 200 | step 2,000 (median / worst) | stable to 2,000 | living cells at 2,000 (target) | healed: circle | half amputation | slash |
+|---|---|---|---|---|---|---|---|
+| axolotl | 0.0003 | 0.0003 / 0.0003 | 100% | 319 (322) | 100% (n=38) | 92% (n=64) | 100% (n=53) |
+| starfish | 0.0005 | 0.0005 / 0.0066 | 100% | 298 (298) | 88% (n=41) | 100% (n=64) | 100% (n=63) |
+| planarian | 0.0006 | 0.0006 / 0.0006 | 100% | 218 (218) | 100% (n=34) | 64% (n=64) | 100% (n=61) |
+| hydra | 0.0005 | 0.0005 / 0.0008 | 100% | 199 (200) | 94% (n=36) | 88% (n=64) | 100% (n=49) |
 
-| species | rel. error step 100 | step 200 | step 500 | step 2,000 (median / worst) | living cells at 2,000 (target) | healed: circle | half amputation | slash |
-|---|---|---|---|---|---|---|---|---|
-| axolotl | 0.018 | 0.016 | 0.027 | 0.081 / 0.116 | 344 (322) | 47% (n=38) | 25% (n=64) | 81% (n=52) |
-| starfish | 0.023 | 0.017 | 0.023 | 0.049 / 0.092 | 312 (298) | 78% (n=41) | 22% (n=64) | 84% (n=63) |
-| planarian | 0.014 | 0.014 | 0.015 | 0.036 / 0.058 | 241 (218) | 97% (n=34) | 28% (n=64) | 100% (n=61) |
-| hydra | 0.044 | 0.030 | 0.052 | 0.313 / 0.709 | 293 (200) | 66% (n=35) | 20% (n=64) | 84% (n=45) |
+**v1 for comparison** (same protocol):
 
-**Honest reading:** sharing one small rule across four bodies costs a lot of quality compared with the single-species axolotl.
-- At step 200 the error is about 10× higher.
-- Creatures slowly drift after about 500 steps; the hydra overgrows its stalk.
-- Healing after half amputation drops from 91% to 20–28%. Visually most of these do regrow the missing half (see below), but not precisely enough for the 90% criterion.
+| species | rel. error step 200 | step 2,000 (median / worst) | stable to 2,000 | healed: circle | half amputation | slash |
+|---|---|---|---|---|---|---|
+| axolotl | 0.016 | 0.081 / 0.116 | 0% | 47% | 25% | 81% |
+| starfish | 0.017 | 0.049 / 0.092 | 2% | 78% | 22% | 84% |
+| planarian | 0.014 | 0.036 / 0.058 | 0% | 97% | 28% | 100% |
+| hydra | 0.030 | 0.313 / 0.709 | 0% | 66% | 20% | 84% |
 
-The likely causes are capacity (the same 128 hidden units) and training budget (about 1,250 iterations' worth per species, against 3,000 for the axolotl alone). A longer run on a free Kaggle GPU (`kaggle/build.py`) is the planned fix. The site keeps the single-species axolotl at `?model=axolotl`.
+- **Persistence fixed:** every v2 creature is stable for 2,000 steps, with a median error 30–600× lower than v1. Each one is also *more accurate than the single-species axolotl of milestone 1* (0.0003–0.0006 vs 0.0015).
+- **Healing gap closed:** healing of unseen half amputations went from 20–28% to 64–100%. The planarian (64%) is the weakest: its thin tail half carries little shape information to regrow from.
+- **The genome still separates species:** each genome's own-target error after 300 steps is 0.0003–0.0006, versus ≥ 0.40 against any other species. Interpolated genomes still grow coherent in-between bodies:
 
-![hydra regrowing after losing its lower half](results/creatures/hydra/regen_half.png)
+![planarian to hydra](results/creatures_v2/interp_planarian_hydra.png)
+![axolotl to starfish](results/creatures_v2/interp_axolotl_starfish.png)
+
+![hydra regrowing after losing its lower half](results/creatures_v2/hydra/regen_half.png)
+
+The site uses v2 (`?model=creatures_v1` loads v1).
 
 ## Measured results (milestone 3: Hebbian-plastic cells vs a static control)
 
@@ -173,7 +197,7 @@ Genomes are 8 numbers, so breeding is simple: a child takes each gene from one p
 | Biology | Here |
 |---|---|
 | A zygote | One seed cell with all hidden channels set to 1 |
-| The genetic program every cell runs | A shared MLP, (64 sensed + 8 genome) → 128 → 16 |
+| The genetic program every cell runs | A shared MLP, (64 sensed + 8 genome) → 192 → 16 (128 hidden in milestone 1) |
 | DNA, identical in every cell | An 8-number genome per species, appended to every cell's input |
 | Morphogens (Turing 1952) | 12 hidden channels per cell, sensed through gradient (Sobel) and diffusion (Laplacian) filters |
 | No global clock | Each step, a random 50% of cells update |
@@ -217,11 +241,20 @@ python -m nca.m3_report   # README table + web/data/m3_recovery.json for /compar
 ```
 nca/        model, procedural targets, training, export, evaluation, parity fixtures
 tests/      pytest suite
-web/        the static site: WGSL shaders, engine.js (WebGPU), app.js (UI)
+web/        the static site: index / evolve / compare pages, WGSL shaders
+web/js/     engine.js (WebGPU), gl-engine.js (WebGL2), renderer, inspector, traits, page scripts
 web/test/   in-browser shader-vs-PyTorch parity test and its fixtures
 kaggle/     builds a self-contained Kaggle notebook for larger training runs
 results/    measured metrics and filmstrips (generated by nca/evaluate.py)
 ```
+
+## Limitations
+
+- **Small worlds:** a 48×48 grid and 32-cell creatures, sized for a Mac GPU shared with other jobs. Training time and capacity limit how many body plans one rule can hold (milestone 2).
+- **Short training horizons:** every model was trained on rollouts of 72 steps or fewer, plus pool carry-over. All the long-run failures we measured (multi-species drift, plastic saturation, homeostatic divergence) appear after hundreds of steps.
+- **Simple targets:** each creature is one 2-D RGBA target image drawn procedurally. There is no 3-D, no physics and no behaviour.
+- **Simple fitness:** evolution selects on traits measured at step 200, so long-run stability isn't selected for.
+- **Short literature check:** the "novel to our knowledge" statement rests on a short search, not a systematic review.
 
 ## References
 
@@ -230,5 +263,8 @@ results/    measured metrics and filmstrips (generated by nca/evaluate.py)
 - E. Najarro, S. Risi. *Meta-Learning through Hebbian Plasticity in Random Networks.* NeurIPS 2020.
 - S. Sudhakaran et al. *Goal-Guided Neural Cellular Automata.* 2022.
 - L. Hartl et al. *Neural cellular automata: applications to biology and beyond classical AI.* arXiv 2509.11131, 2025.
+- L. Pio-Lopez et al. *BraiNCA: brain-inspired neural cellular automata and applications to morphogenesis and motor control.* arXiv 2604.01932, 2026.
+- Medvid et al. *Activity-Dependent Plasticity in Morphogenetically-Grown Recurrent Networks.* GECCO 2026 Companion, arXiv 2604.03386.
+- D. O. Hebb. *The Organization of Behavior.* 1949.
 
 MIT licence.

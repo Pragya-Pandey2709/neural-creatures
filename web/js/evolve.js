@@ -46,6 +46,7 @@ async function main() {
     d.eng.setGenome(ind.genome);
     d.eng.reset();
     d.fig.querySelector('.dish-name').textContent = ind.label;
+    d.fig.querySelector('.dish-btn').setAttribute('aria-label', `${ind.label}: select as a parent`);
     d.fig.querySelector('.dish-score').textContent = '';
   }
 

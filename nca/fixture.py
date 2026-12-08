@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .export import export, load
+from .export import export, load, load_genomes
 from .model import NCA, hash_fire_mask
 from .plastic import PlasticNCA
 
@@ -99,6 +99,7 @@ def write_case(out: Path, model: NCA, grid: int, genome: torch.Tensor | None, tr
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default=None, help="use trained weights for the plain case")
+    ap.add_argument("--genome-ckpt", default=None, help="trained genome model for the 'creatures' case")
     ap.add_argument("--grid", type=int, default=48)
     ap.add_argument("--out", default="web/test/fixture")
     a = ap.parse_args()
@@ -108,6 +109,10 @@ def main() -> None:
     g = torch.Generator().manual_seed(5)
     genome = torch.randn(1, GENOME_DIM, generator=g)
     write_case(out / "genome", random_model(1, GENOME_DIM), a.grid, genome, False)
+    if a.genome_ckpt:
+        # The shipped multi-species model, driven by its trained axolotl genome.
+        sp = load_genomes(Path(a.genome_ckpt))
+        write_case(out / "creatures", load(Path(a.genome_ckpt)), a.grid, torch.tensor([sp["axolotl"]]), True)
     # Plastic cases on a smaller grid: 256 synapses per cell make fixtures large.
     write_case(out / "plastic", random_plastic(True), 24, None, False)
     write_case(out / "static", random_plastic(False), 24, None, False)

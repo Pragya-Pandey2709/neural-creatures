@@ -6,8 +6,8 @@ import { NCAEngine } from '../js/engine.js';
 import { GLEngine } from '../js/gl-engine.js';
 
 export const TOL = 1e-3;
-export const CASES = ['plain', 'genome', 'plastic', 'static', 'homeostatic'];
-export const GL_CASES = ['plain', 'genome']; // the WebGL2 fallback runs non-plastic models only
+export const CASES = ['plain', 'genome', 'creatures', 'plastic', 'static', 'homeostatic'];
+export const GL_CASES = ['plain', 'genome', 'creatures']; // the WebGL2 fallback runs non-plastic models only
 
 function maxAbsDiff(a, b) {
   let m = 0;

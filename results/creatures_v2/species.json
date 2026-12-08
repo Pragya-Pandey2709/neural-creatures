@@ -1,0 +1,56 @@
+{
+ "steps": 300,
+ "n": 32,
+ "relative_error_median[grown_as][vs_target]": {
+  "axolotl": {
+   "axolotl": 0.00028672694807231397,
+   "starfish": 1.0642153533821546,
+   "planarian": 0.8095027797878982,
+   "hydra": 1.3760330540584802
+  },
+  "starfish": {
+   "axolotl": 0.8040458388139252,
+   "starfish": 0.00047635934718413077,
+   "planarian": 1.0706711702716618,
+   "hydra": 1.658335755795848
+  },
+  "planarian": {
+   "axolotl": 0.40010785519331776,
+   "starfish": 0.6946687727734128,
+   "planarian": 0.0005649222918011618,
+   "hydra": 0.6180588909488015
+  },
+  "hydra": {
+   "axolotl": 0.544029963785282,
+   "starfish": 0.8643951092528706,
+   "planarian": 0.49700626491238736,
+   "hydra": 0.00047156478097464156
+  }
+ },
+ "genome_distances": {
+  "axolotl": {
+   "axolotl": 0.0,
+   "starfish": 2.0984089374542236,
+   "planarian": 2.1996920108795166,
+   "hydra": 2.354820728302002
+  },
+  "starfish": {
+   "axolotl": 2.0984089374542236,
+   "starfish": 0.0,
+   "planarian": 2.1159937381744385,
+   "hydra": 2.3938188552856445
+  },
+  "planarian": {
+   "axolotl": 2.1996920108795166,
+   "starfish": 2.1159937381744385,
+   "planarian": 0.0,
+   "hydra": 1.8388606309890747
+  },
+  "hydra": {
+   "axolotl": 2.354820728302002,
+   "starfish": 2.3938188552856445,
+   "planarian": 1.8388606309890747,
+   "hydra": 0.0
+  }
+ }
+}

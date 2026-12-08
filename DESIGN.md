@@ -2,16 +2,29 @@
 
 This file explains every design choice in plain language, so each one can be defended in an interview. It is updated as each milestone lands.
 
+## Contents
+1. [What the project is](#what-the-project-is)
+2. [Literature check and what is new](#literature-check-2026-12-02-and-what-is-new-here)
+3. [Milestone 1: growth and regeneration](#milestone-1-decisions)
+4. [Milestone 2: genome and morphogens](#milestone-2-genome-and-morphogens)
+5. [Milestone 3: Hebbian plasticity](#milestone-3-hebbian-plasticity-inside-each-cell)
+6. [Milestone 4: evolution](#milestone-4-evolution)
+7. [Polish: tools, inspector, rewind, WebGL2](#polish)
+8. [Compute log](#compute-log)
+9. [Limitations and next steps](#limitations-and-next-steps)
+
 ## What the project is
 
 Every creature on screen is a **neural cellular automaton (NCA)**: a grid of cells that all run the same small neural network. Each cell sees only its 3×3 neighbourhood. Nothing stores a picture of the creature. The shape exists only because each cell keeps making local decisions, the way an embryo builds a body. Everything you see in the browser is that network running live on the GPU. There are no videos or pre-recorded animations.
 
 Milestones:
-1. **Grow and regenerate (done):** a single NCA grows an axolotl from one cell and heals cuts. It is trained on the Mac and runs in the browser with WebGPU.
+1. **Grow and regenerate:** a single NCA grows an axolotl from one cell and heals cuts. It is trained on the Mac and runs in the browser with WebGPU.
 2. **Genome and morphogens:** one network grows several creatures, conditioned on a learned "genome" vector. The hidden channels can be viewed as chemical fields.
 3. **Hebbian plasticity:** per-cell plastic weights, with measured recovery from unseen damage, plastic vs non-plastic.
 4. **Evolution:** crossover and mutation of genomes, plus auto-selection.
 5. **Polish:** toxins and growth factors, a cell inspector, time scrubbing, a WebGL2 fallback.
+
+All five are done. The README has the measured results; this file explains every choice behind them.
 
 ## Literature check (2026-12-02) and what is new here
 
@@ -127,6 +140,14 @@ Compute. The M1 GPU is shared with two other projects' local LLM jobs, and PyTor
 - `kaggle/build.py` bundles the training code into a self-contained private Kaggle notebook (free T4 GPU), so those runs needn't use the shared M1.
 - Grown and regenerated filmstrips look better than the strict numbers suggest: most half-amputated creatures regrow the missing half, just not to within 90% of their own pre-wound error. The README reports the strict numbers.
 
+### v2: what changed and why
+The v1 numbers pointed at two suspects, capacity and training signal per species. v2 addresses both, plus one sampling flaw:
+- **Stratified batches** (`--stratify`): each batch draws batch/4 samples from each species' share of the pool. In v1 the species mix of a batch of 8 was random, so a species could go several iterations with no gradient signal, and the seed-reset and damage slots were spread unevenly. This is a pure sampling fix; the objective is unchanged.
+- **More training:** 12,000 iterations at batch 16 is 4.8× v1's sample budget per species. The pool is 2,048 (512 per species), and 6 of 16 samples per batch are damaged (v1: 3 of 8). That ran in about 42 minutes on a free Kaggle T4 (0.21 s/iteration).
+- **Capacity:** 192 hidden units instead of 128 (17,088 parameters). The browser engines read the hidden size from the model file, and the parity fixtures include the shipped v2 model on WebGPU (1.2e-5) and WebGL2 (1.1e-5).
+- **Evaluation** runs inside the same Kaggle notebook straight after training (`kaggle/build.py --eval-targets`), with the same protocol and code as every other number in the README.
+- **Ablation:** M2V2A_DESIGN
+
 ## Milestone 3: Hebbian plasticity inside each cell
 
 ### Where the plasticity lives
@@ -180,6 +201,19 @@ P_cell += eta ⊙ (A ⊙ post·preᵀ + B ⊙ pre + C ⊙ post + D),   post = ta
   3. A pool of 1,024 for both arms.
 - **Why we report it anyway:** the comparison was designed so a negative result is still informative. It is matched architecture, matched training, the same device for evaluation, and a paired metric. The README says so plainly rather than tuning until plasticity "wins".
 
+### Follow-up: homeostatic decay (one run, not tuned)
+- **Change:** P ← clip((1 − λ)·P + η·Hebb), with λ = sigmoid(learned), per synapse, initialised at about 0.007 and applied only when the cell fires. Everything else in the recipe is identical: Kaggle T4, 3,000 iterations, pool 256, the same seed. Evaluated on a T4 with the same protocol.
+- **Learned values:** λ median 0.0075 (range 0.004–0.017); η median 0.05.
+- **Synapse drift:** synapses plateau instead of saturating. At the clip: 28% at step 500 and 25% at step 2,000, versus 56% and 84% without decay.
+- **Healing and growth (vs plain Hebbian and static):**
+  - growth error at step 200: 0.002 vs 0.013 and 0.015;
+  - trained circle wounds: 92% vs 70% and 73%;
+  - unseen half amputation: 61% vs 56% and 81%;
+  - unseen slash: 94% vs 98% and 98%.
+- **New failure:** after about 1,000 steps the cell state diverges (relative error 4.4375 at step 1,500). Decay bounds the synapses but not the state they drive.
+- **Interpretation:** every failure is long-horizon, and every model was trained on horizons of 72 steps or fewer. The next principled step is training with longer rollouts, e.g. occasional 500-step gradient-free rollouts that filter the pool. Further tuning of the plasticity rule against the evaluation would amount to tuning until it wins, so we stopped here as instructed.
+- On `/compare.html?variant=homeostatic` the left creature is this model, so the late divergence is visible live.
+
 ## Milestone 4: evolution
 
 - **Why the genome makes breeding easy:** the genome is a plain 8-number input (milestone 2), so any 8 numbers are a valid creature. Uniform crossover takes each gene from one parent with probability ½; mutation adds N(0, σ²) per gene. Species sit about 1.4–2.1 apart in genome space, so σ = 0.15 per gene (≈ 0.4 in total) is a small step, and the slider goes to 0.6.
@@ -203,15 +237,25 @@ P_cell += eta ⊙ (A ⊙ post·preᵀ + B ⊙ pre + C ⊙ post + D),   post = ta
   It is limited to non-plastic models: the plastic step would need another 256 floats per cell.
 - **Testability:** pages split their frame work into `tick()`, because `requestAnimationFrame` stops in hidden tabs. Automated checks drive `tick()` directly.
 
-### Follow-up: homeostatic decay (one run, not tuned)
-- **Change:** P ← clip((1 − λ)·P + η·Hebb), with λ = sigmoid(learned), per synapse, initialised at about 0.007 and applied only when the cell fires. Everything else in the recipe is identical: Kaggle T4, 3,000 iterations, pool 256, the same seed. Evaluated on a T4 with the same protocol.
-- **Learned values:** λ median 0.0075 (range 0.004–0.017); η median 0.05.
-- **Synapse drift:** synapses plateau instead of saturating. At the clip: 28% at step 500 and 25% at step 2,000, versus 56% and 84% without decay.
-- **Healing and growth (vs plain Hebbian and static):**
-  - growth error at step 200: 0.002 vs 0.013 and 0.015;
-  - trained circle wounds: 92% vs 70% and 73%;
-  - unseen half amputation: 61% vs 56% and 81%;
-  - unseen slash: 94% vs 98% and 98%.
-- **New failure:** after about 1,000 steps the cell state diverges (relative error 4.4375 at step 1,500). Decay bounds the synapses but not the state they drive.
-- **Interpretation:** every failure is long-horizon, and every model was trained on horizons of 72 steps or fewer. The next principled step is training with longer rollouts, e.g. occasional 500-step gradient-free rollouts that filter the pool. Further tuning of the plasticity rule against the evaluation would amount to tuning until it wins, so we stopped here as instructed.
-- On `/compare.html?variant=homeostatic` the left creature is this model, so the late divergence is visible live.
+## Compute log
+
+| Run | Where | Time | Notes |
+|---|---|---|---|
+| M1 axolotl, 3,000 iterations | M1 MPS (shared) | ~48 min | ~1 s/iteration with other jobs on the GPU |
+| M2 v1, 4 species, 5,000 iterations | M1 MPS (shared) | ~2.5 h | GPU contended by a local LLM server |
+| M3 plastic / static, 3,000 iterations each | Kaggle T4 | 0.45 / 0.10 s/iteration | ~0.5 GPU-h in total |
+| M3 homeostatic, 3,000 iterations + evaluation | Kaggle T4 | ~0.5 GPU-h | |
+| M2 v2b, 12,000 iterations + evaluation | Kaggle T4 | ~0.8 GPU-h | 0.21 s/iteration |
+| M2 v2a (128 hidden) | Kaggle T4 | M2V2A_COMPUTE | ablation |
+| Evolution, v1 model | M1 MPS | ~15 min | |
+| Evolution, v2 model | Kaggle CPU | M2V2_EVO_COMPUTE | local machine was swapping heavily |
+
+Kaggle runs use private notebooks generated by `kaggle/build.py` / `kaggle/build_eval.py`, which embed the source (and, for evaluation, the checkpoints). Only weights and result JSON/PNG files are downloaded. The Kaggle account and GPU slots are shared with other projects through `~/code/ml-portfolio/RESOURCES.md`.
+
+## Limitations and next steps
+
+- **Training horizon is the common thread** in the failures that remain: plastic-synapse saturation and homeostatic divergence after about 1,000 steps. All models trained on rollouts of 72 steps or fewer. Next: occasional long gradient-free rollouts that filter the pool, then a plastic model trained that way.
+- **Weakest healing:** the planarian heals only 64% of half amputations in v2. A thin tail half carries little positional information. Training on half-amputation damage would likely help, but then that damage would no longer be "unseen", so it would need a new held-out test wound.
+- **Scale:** a 48×48 grid with 32-cell creatures. The engines handle larger grids (it's a constant substitution), but training cost grows with area.
+- **Evolution fitness** is measured once at step 200. A fitness that also rewards stability and healing would breed sturdier creatures; selecting on raw size breeds overgrowth, which we report.
+- **Literature claim:** "novel to our knowledge" rests on a short search (documented above), not a systematic review.
