@@ -8,3 +8,9 @@ checkpoints/
 .claude/
 kaggle/out/
 web/models/_dev/
+.env
+.env.*
+*.token
+access_token
+kaggle.json
+.DS_Store
