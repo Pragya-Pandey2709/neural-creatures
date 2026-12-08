@@ -33,7 +33,7 @@ main {
   max-width: 1280px; width: 100%; margin: 0 auto;
 }
 .stage {
-  position: relative; width: 100%; aspect-ratio: 1; max-height: calc(100dvh - 120px);
+  position: relative; width: min(100%, calc(100dvh - 120px)); aspect-ratio: 1;
   margin: 0 auto; border-radius: 22px; overflow: hidden;
   box-shadow: 0 0 0 1px var(--line), 0 30px 80px -20px rgba(255, 120, 170, 0.18), 0 10px 40px rgba(0, 0, 0, 0.6);
   touch-action: none;
@@ -91,7 +91,7 @@ dialog a { color: var(--accent-2); }
 .cites li { margin-bottom: 6px; font-size: 14px; }
 @media (max-width: 860px) {
   main { grid-template-columns: 1fr; }
-  .stage { max-height: none; }
+  .stage { width: 100%; }
   .top { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -146,3 +146,12 @@ main.evolve { grid-template-columns: minmax(0, 1fr) 300px; }
 .inspector h3 { font-size: 12px; color: var(--muted); font-weight: 500; margin: 8px 0 2px; }
 .inspector svg { width: 100%; height: auto; display: block; }
 .inspector text { fill: var(--muted); font-size: 7px; }
+
+/* ---- site navigation ---- */
+.site-nav { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.site-nav a { color: var(--muted); text-decoration: none; padding: 8px 12px; border-radius: 10px; min-height: 40px; display: inline-flex; align-items: center; }
+.site-nav a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.site-nav a[aria-current=page] { color: var(--text); background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 -2px 0 var(--accent); }
+/* Grid children may shrink below their content (the family tree scrolls inside its own box). */
+main > * { min-width: 0; }
+button:disabled { opacity: 0.45; cursor: not-allowed; filter: saturate(0.4); }

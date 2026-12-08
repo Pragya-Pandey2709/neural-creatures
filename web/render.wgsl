@@ -106,7 +106,7 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
     // Cells as soft membranes: slight darkening near each cell's border.
     let fc = fract(c) - 0.5;
     let px_per_cell = view.canvas.x / f32(W);  // membranes fade out when cells are tiny
-    let membrane = 1.0 - 0.07 * smoothstep(0.25, 0.55, length(fc)) * smoothstep(6.0, 14.0, px_per_cell);
+    let membrane = 1.0 - 0.04 * smoothstep(0.25, 0.55, length(fc)) * smoothstep(6.0, 14.0, px_per_cell);
     // Organic silhouette: sharpen the interpolated alpha into a soft edge, and
     // light the body as if it were a gel, using the alpha gradient as a normal.
     let edge = smoothstep(0.08, 0.55, cell.a);
