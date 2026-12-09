@@ -146,7 +146,7 @@ The v1 numbers pointed at two suspects, capacity and training signal per species
 - **More training:** 12,000 iterations at batch 16 is 4.8× v1's sample budget per species. The pool is 2,048 (512 per species), and 6 of 16 samples per batch are damaged (v1: 3 of 8). That ran in about 42 minutes on a free Kaggle T4 (0.21 s/iteration).
 - **Capacity:** 192 hidden units instead of 128 (17,088 parameters). The browser engines read the hidden size from the model file, and the parity fixtures include the shipped v2 model on WebGPU (1.2e-5) and WebGL2 (1.1e-5).
 - **Evaluation** runs inside the same Kaggle notebook straight after training (`kaggle/build.py --eval-targets`), with the same protocol and code as every other number in the README.
-- **Ablation (pending):** v2a repeats v2 with 128 hidden units, to separate the capacity gain from the training-budget and stratification gains. It is queued on Kaggle; DESIGN and README will be updated with its numbers.
+- **Ablation (v2a, 128 hidden, same recipe):** unseen half-amputation healing 66 / 80 / 53 / 61% (axolotl / starfish / planarian / hydra), against v1's 20–28% and v2b's 92 / 100 / 64 / 88%. So the stratified, longer training did most of the work, and capacity added the rest, including long-run stability: at 128 hidden the planarian drifts (stable in 38% of runs, step-2,000 error 0.063), while at 192 all four species are stable. Single runs each, so the per-species differences are indicative.
 
 ## Milestone 3: Hebbian plasticity inside each cell
 
@@ -249,7 +249,7 @@ P_cell += eta ⊙ (A ⊙ post·preᵀ + B ⊙ pre + C ⊙ post + D),   post = ta
 | M3 plastic / static, 3,000 iterations each | Kaggle T4 | 0.45 / 0.10 s/iteration | ~0.5 GPU-h in total |
 | M3 homeostatic, 3,000 iterations + evaluation | Kaggle T4 | ~0.5 GPU-h | |
 | M2 v2b, 12,000 iterations + evaluation | Kaggle T4 | ~0.8 GPU-h | 0.21 s/iteration |
-| M2 v2a (128 hidden) | Kaggle T4 | queued | ablation |
+| M2 v2a (128 hidden), 12,000 iterations + evaluation | Kaggle T4 | ~0.6 GPU-h | 0.15 s/iteration; ablation |
 | Evolution, v1 model | M1 MPS | ~15 min | |
 | Evolution, v2 model | Kaggle CPU notebook | ~35 min | the shared Mac was swapping heavily; no GPU quota used |
 

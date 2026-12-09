@@ -90,7 +90,15 @@ The first version (v1) was 128 hidden units, 5,000 iterations at batch 8 on the 
 - **4× the training** (12,000 iterations at batch 16 on a Kaggle T4, pool 2,048 with 512 per species);
 - **192 hidden units** instead of 128.
 
-An ablation that separates capacity from training budget (v2a: the same changes with 128 hidden units) is queued on Kaggle; its results will be added here.
+**Ablation: capacity vs training recipe.** v2a applies the same stratified batches and 4× training but keeps 128 hidden units ([results/creatures_v2a/](results/creatures_v2a)). Unseen half amputations healed (64 creatures per species):
+
+| | axolotl | starfish | planarian | hydra | stable for 2,000 steps |
+|---|---|---|---|---|---|
+| v1 (128 hidden, 5k iters, unstratified) | 20–28% across species | | | | drifted |
+| v2a (128 hidden, v2 recipe) | 66% | 80% | 53% | 61% | 3 of 4 species (planarian 38%) |
+| v2b (192 hidden, v2 recipe) | 92% | 100% | 64% | 88% | all 4 (100%) |
+
+Most of the healing gain came from the training recipe (v1 → v2a). The extra capacity then added roughly another 10–30 points and fixed the planarian's long-run drift (step-2,000 error 0.063 at 128 hidden vs 0.0006 at 192). Each was a single run, so treat the per-species gaps as indicative, not exact.
 
 **v2 per species** (11,392 → 17,088 parameters; same evaluation protocol as milestone 1, 64 creatures per test, on the T4; [results/creatures_v2/](results/creatures_v2)):
 
