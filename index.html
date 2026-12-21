@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Neural Creatures</title>
+<meta name="description" content="Creatures made of neural cellular automata grow from one cell and regenerate when injured, computed live on your GPU.">
+<meta name="theme-color" content="#07090f">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Neural Creatures</h1>
+    <p class="tag">Four animals grown from single cells by one 17,000-parameter neural network. Live on your GPU.</p>
+  </div>
+  <nav class="site-nav" aria-label="Pages">
+    <a href="./" aria-current="page">Creatures</a>
+    <a href="evolve.html">Breed</a>
+    <a href="compare.html">Plastic vs static</a>
+    <button id="aboutBtn" class="ghost" aria-haspopup="dialog" aria-controls="about">About the science</button>
+  </nav>
+</header>
+
+<main>
+  <div class="stage" id="stage">
+    <canvas id="view" aria-label="Live neural cellular automaton. Drag to cut the creature; it will regrow." role="img"></canvas>
+    <div class="hint" id="hint" aria-live="polite">Drag across the creature to injure it. Watch it heal.</div>
+    <div class="fallback" id="fallback" hidden></div>
+  </div>
+
+  <aside class="panel" aria-label="Controls">
+    <div class="row">
+      <button id="play" class="primary" aria-pressed="true" title="Pause / play (Space)">Pause</button>
+      <button id="stepBtn" title="Advance one step (.)">Step</button>
+      <button id="reset" title="Plant a fresh seed (R)">New seed</button>
+    </div>
+    <fieldset class="seg" id="speciesSel" hidden>
+      <legend>Genome</legend>
+      <div class="row" id="speciesBtns"></div>
+    </fieldset>
+    <label class="slider">
+      <span>Speed <output id="speedOut">2</output> steps/frame</span>
+      <input id="speed" type="range" min="1" max="16" value="2">
+    </label>
+    <fieldset class="seg" role="radiogroup" aria-label="Tool">
+      <legend>Tool (drag on the creature)</legend>
+      <label><input type="radio" name="tool" value="0" checked> Cut</label>
+      <label><input type="radio" name="tool" value="1"> Toxin</label>
+      <label><input type="radio" name="tool" value="2"> Growth factor</label>
+      <label><input type="radio" name="tool" value="inspect"> Inspect cell</label>
+    </fieldset>
+    <label class="slider">
+      <span>Brush size <output id="brushOut">4</output> cells</span>
+      <input id="brush" type="range" min="1" max="12" value="4">
+    </label>
+    <label class="slider">
+      <span>Rewind <output id="rewindOut">live</output></span>
+      <input id="rewind" type="range" min="0" max="0" value="0" aria-describedby="rewindHelp">
+    </label>
+    <p class="small" id="rewindHelp">The last 600 steps are kept on the GPU. Drag back to rewind; press Play to continue from there.</p>
+    <fieldset class="seg" role="radiogroup" aria-label="View">
+      <legend>View</legend>
+      <label><input type="radio" name="mode" value="0" checked> Creature</label>
+      <label><input type="radio" name="mode" value="1"> Life field</label>
+      <label><input type="radio" name="mode" value="2"> Morphogens</label>
+    </fieldset>
+    <label class="slider" id="morphSel" hidden>
+      <span>Hidden channels shown (magenta, cyan, yellow)</span>
+      <select id="morph">
+        <option value="4">4, 5, 6</option>
+        <option value="7">7, 8, 9</option>
+        <option value="10">10, 11, 12</option>
+        <option value="13">13, 14, 15</option>
+      </select>
+    </label>
+    <section id="inspector" class="inspector" hidden aria-live="polite">
+      <h2>Cell <output id="inspXY"></output></h2>
+      <p class="small">What this one cell holds, and what its copy of the network is computing right now.</p>
+      <h3>16 channels (RGBA + 12 morphogens)</h3>
+      <svg id="inspChannels" viewBox="0 0 256 70" role="img" aria-label="Channel values"></svg>
+      <div id="inspNet">
+        <h3>128 hidden units (ReLU)</h3>
+        <svg id="inspHidden" viewBox="0 0 256 20" role="img" aria-label="Hidden unit activations"></svg>
+        <h3>Proposed change to each channel</h3>
+        <svg id="inspUpdate" viewBox="0 0 256 70" role="img" aria-label="Proposed update"></svg>
+      </div>
+    </section>
+    <dl class="stats">
+      <div><dt>Step</dt><dd id="stStep">0</dd></div>
+      <div><dt>Living cells</dt><dd id="stAlive">1</dd></div>
+      <div><dt>Steps/s</dt><dd id="stRate">-</dd></div>
+      <div><dt>Engine</dt><dd id="backend">-</dd></div>
+    </dl>
+    <p class="small">Keys: <kbd>Space</kbd> pause, <kbd>.</kbd> step, <kbd>R</kbd> reseed, <kbd>V</kbd> cycle views.
+      Shift-click (or long-press) plants a new seed cell. <a href="evolve.html">Breed creatures →</a></p>
+  </aside>
+</main>
+
+<dialog id="about" aria-labelledby="aboutTitle">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h2 id="aboutTitle">About the science</h2>
+  <section>
+    <h3>One cell, one rule, one creature</h3>
+    <p>Every animal starts as one cell. No cell holds a picture of the body. Each one only senses its neighbours and responds. The body plan <em>emerges</em> from millions of these local decisions. Biologists call this <strong>morphogenesis</strong>.</p>
+    <p>Here every cell of a 48×48 grid runs the <em>same</em> small neural network (about 17,000 weights). A cell holds 16 numbers: 4 are its visible colour and opacity, and 12 are hidden "chemical" signals it shares with its neighbours. At each step a cell sees itself and its neighbours through four fixed filters, and the network proposes how its 16 numbers should change. The network was trained so that, starting from one seed cell, the colony grows into the animal its genome names, and stays that animal.</p>
+  </section>
+  <section>
+    <h3>Why it heals</h3>
+    <p>During training, half-grown and fully grown creatures were stored in a "pool" and reused, so the rule learned to <em>keep</em> the shape, not just reach it once. Some of those creatures were cut with random circular wounds before being grown again, so the rule also learned to repair them. The axolotl is a fitting subject: real axolotls regrow whole limbs.</p>
+  </section>
+  <section>
+    <h3>One rule, many bodies: the genome</h3>
+    <p>An axolotl and a starfish are built by remarkably similar cell machinery; what differs is the genome each cell reads. Here a single network grows four regenerating animals (axolotl, sea star, planarian flatworm and hydra). Each species is just 8 learned numbers, its <em>genome</em>, fed to every cell alongside what it senses. Like DNA, the genome is identical in every cell of the body. Cells differ only in how they read it given their surroundings. This is a <strong>developmental encoding</strong>: the genome doesn't describe the body, it parameterises the process that builds it.</p>
+  </section>
+  <section>
+    <h3>Morphogens: Turing's invisible chemistry</h3>
+    <p>In 1952 Alan Turing showed that two chemicals that react and diffuse can spontaneously form spots and stripes. He called them <strong>morphogens</strong>. Biologists later found real ones that tell cells where they are in the embryo. Each cell here carries 12 hidden numbers that its neighbours can sense. Nobody told the network what to use them for; it invented its own chemical signals during training. The <em>Morphogens</em> view shows three of them at a time. Each cell senses them through a gradient filter ("which way is it stronger?") and a Laplacian, which is exactly the diffusion term in Turing's equations.</p>
+  </section>
+  <section>
+    <h3>Cells that learn while they live: Hebbian plasticity</h3>
+    <p>"Cells that fire together wire together" (Hebb, 1949). In the <a href="compare.html">plastic vs static</a> experiment, every cell has 256 synapses that change during its lifetime under a learned Hebbian rule (Najarro &amp; Risi, 2020), next to an identical axolotl whose synapses are frozen. We measured whether lifetime learning helps a body heal wounds it never trained on. In this first version it didn't: the plastic synapses keep strengthening until most hit their limit, and the body degrades after about 1,000 steps. Adding a learned homeostatic decay stopped the saturation and made bodies far more accurate early on, but still didn't beat frozen synapses on unseen wounds, and it became unstable after about 1,000 steps. That's a real, reported negative result.</p>
+  </section>
+  <section>
+    <h3>Why cells update at random</h3>
+    <p>Real cells have no shared clock. At each step a random half of the cells update, so the creature cannot depend on global timing.</p>
+  </section>
+  <section>
+    <h3>Sources</h3>
+    <ul class="cites">
+      <li>Mordvintsev, Randazzo, Niklasson, Levin. <a href="https://distill.pub/2020/growing-ca/">Growing Neural Cellular Automata</a>. <em>Distill</em>, 2020.</li>
+      <li>Turing. The Chemical Basis of Morphogenesis. <em>Phil. Trans. R. Soc. B</em>, 1952.</li>
+      <li>Hartl et al. <a href="https://arxiv.org/abs/2509.11131">Neural cellular automata: applications to biology and beyond classical AI</a>. arXiv 2509.11131, 2025.</li>
+    </ul>
+  </section>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

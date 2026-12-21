@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Plastic vs Static</title>
+<meta name="description" content="Two axolotls, one with Hebbian-plastic cells and one without, receive the same wound and heal live on your GPU.">
+<meta name="theme-color" content="#07090f">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Plastic vs static cells</h1>
+    <p class="tag">Same body plan, same wound. Left: every cell has synapses that rewire themselves while it lives. Right: identical network, plasticity switched off.</p>
+  </div>
+  <nav class="site-nav" aria-label="Pages">
+    <a href="./">Creatures</a>
+    <a href="evolve.html">Breed</a>
+    <a href="compare.html" aria-current="page">Plastic vs static</a>
+  </nav>
+</header>
+
+<main class="compare">
+  <section class="pair" aria-label="Live comparison">
+    <figure>
+      <div class="stage"><canvas id="cvPlastic" aria-label="Hebbian-plastic axolotl" role="img"></canvas></div>
+      <figcaption><strong id="leftName">Hebbian-plastic</strong> <span class="small">living cells <output id="alivePlastic">-</output> · mean |Δsynapse| <output id="plastAct">-</output></span></figcaption>
+    </figure>
+    <figure>
+      <div class="stage"><canvas id="cvStatic" aria-label="Static-control axolotl" role="img"></canvas></div>
+      <figcaption><strong>Static control</strong> <span class="small">living cells <output id="aliveStatic">-</output></span></figcaption>
+    </figure>
+  </section>
+
+  <aside class="panel" aria-label="Controls">
+    <label class="slider">
+      <span>Left creature</span>
+      <select id="variant">
+        <option value="plastic">Hebbian-plastic</option>
+        <option value="homeostatic">Hebbian + learned decay</option>
+      </select>
+    </label>
+    <div class="row">
+      <button id="play" class="primary" aria-pressed="true">Pause</button>
+      <button id="reset">Regrow both</button>
+    </div>
+    <p class="small">Drag on either creature: the same cut is applied to both. Or apply a wound neither network saw in training:</p>
+    <div class="row">
+      <button id="woundHalf">Amputate lower half</button>
+      <button id="woundSlash">Diagonal slash</button>
+      <button id="woundHead">Remove head</button>
+    </div>
+    <label class="slider">
+      <span>Speed <output id="speedOut">2</output> steps/frame</span>
+      <input id="speed" type="range" min="1" max="16" value="2">
+    </label>
+    <p class="small">Step <output id="stStep">0</output></p>
+  </aside>
+
+  <section class="panel curves" aria-labelledby="curvesTitle">
+    <h2 id="curvesTitle">Measured recovery (not live)</h2>
+    <p class="small" id="curvesNote">Loading measured results…</p>
+    <div id="curves" class="curve-grid"></div>
+    <p class="small"><strong>What we found:</strong> lifetime plasticity did <em>not</em> help with unseen wounds. Healing after losing the lower half: plain Hebbian 56%, Hebbian + learned decay 61%, static 81%. Plain Hebbian synapses keep strengthening until 84% sit at their limit, and the body degrades after about step 1,000. Adding a learned decay stops that saturation and makes growth about 7× more accurate up to step 500, but the decayed rule's state blows up after about step 1,000 (watch the left creature if you let it run). Both models were trained on rollouts of at most 72 steps; longer training is the next experiment.</p>
+  </section>
+</main>
+
+<script type="module" src="js/compare.js"></script>
+</body>
+</html>
