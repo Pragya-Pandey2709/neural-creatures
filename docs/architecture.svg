@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Neural Creatures architecture</title>
+  <desc id="d">Offline, PyTorch trains the NCA and exports weights and parity fixtures. In the browser, a WebGPU engine (or a WebGL2 fallback) runs two compute kernels per step on GPU-resident buffers, a render shader reads the state buffer directly, and a parity page checks the engines against PyTorch.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .lane { fill: #f6f8fa; stroke: #d0d7de; }
+    .box { fill: #ffffff; stroke: #57606a; stroke-width: 1.2; }
+    .gpu { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.2; }
+    .buf { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.2; }
+    .ver { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.2; }
+    .h { font-size: 15px; font-weight: 600; fill: #1f2328; }
+    .t { font-size: 13px; fill: #1f2328; }
+    .s { font-size: 11.5px; fill: #57606a; }
+    .a { stroke: #57606a; stroke-width: 1.4; fill: none; marker-end: url(#ah); }
+    .ad { stroke: #57606a; stroke-width: 1.2; fill: none; stroke-dasharray: 4 3; marker-end: url(#ah); }
+    .ah { fill: #57606a; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .lane { fill: #161b22; stroke: #30363d; }
+      .box { fill: #0d1117; stroke: #8b949e; }
+      .gpu { fill: #0c2d6b; stroke: #58a6ff; }
+      .buf { fill: #3b2e00; stroke: #d29922; }
+      .ver { fill: #04260f; stroke: #3fb950; }
+      .h, .t { fill: #e6edf3; }
+      .s { fill: #8b949e; }
+      .a, .ad { stroke: #8b949e; }
+      .ah { fill: #8b949e; }
+    }
+  </style>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="ah" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="960" height="600"/>
+
+  <!-- Lane 1: offline -->
+  <rect class="lane" x="12" y="12" width="936" height="128" rx="8"/>
+  <text class="h" x="28" y="36">Offline · Python / PyTorch (M1 MPS, Kaggle T4)</text>
+  <rect class="box" x="28" y="52" width="170" height="72" rx="6"/>
+  <text class="t" x="40" y="74">train.py</text>
+  <text class="s" x="40" y="92">sample pool, wounds,</text>
+  <text class="s" x="40" y="108">alive masking, genome</text>
+  <rect class="box" x="236" y="52" width="150" height="72" rx="6"/>
+  <text class="t" x="248" y="74">export.py</text>
+  <text class="s" x="248" y="92">weights → .bin (f32)</text>
+  <text class="s" x="248" y="108">shapes, offsets → .json</text>
+  <rect class="box" x="424" y="52" width="190" height="72" rx="6"/>
+  <text class="t" x="436" y="74">fixture.py</text>
+  <text class="s" x="436" y="92">start state + PyTorch states</text>
+  <text class="s" x="436" y="108">after 1, 8, 32, 64 steps</text>
+  <rect class="box" x="652" y="52" width="280" height="72" rx="6"/>
+  <text class="t" x="664" y="74">shared update schedule</text>
+  <text class="s" x="664" y="92">fire = pcg(seed + pcg(step + pcg(cell))) &lt; t</text>
+  <text class="s" x="664" y="108">identical bits in Python, WGSL and GLSL</text>
+  <path class="a" d="M198,88 H236"/>
+  <path class="a" d="M386,88 H424"/>
+
+  <!-- Lane 2: browser GPU engine -->
+  <rect class="lane" x="12" y="152" width="936" height="300" rx="8"/>
+  <text class="h" x="28" y="176">Browser · static site (GitHub Pages)</text>
+  <rect class="box" x="28" y="196" width="170" height="96" rx="6"/>
+  <text class="t" x="40" y="218">renderer.js</text>
+  <text class="s" x="40" y="236">fetch model + WGSL,</text>
+  <text class="s" x="40" y="252">substitute constants</text>
+  <text class="s" x="40" y="268">(CH, HID, W, H…)</text>
+  <path class="a" d="M311,124 C311,160 113,160 113,196"/>
+
+  <rect class="box" x="28" y="318" width="170" height="110" rx="6"/>
+  <text class="t" x="40" y="340">WebGL2 fallback</text>
+  <text class="s" x="40" y="358">gl-engine.js: same maths</text>
+  <text class="s" x="40" y="374">as fragment passes,</text>
+  <text class="s" x="40" y="390">16 ch = 4 RGBA32F tex,</text>
+  <text class="s" x="40" y="406">MRT, 3 rotating sets</text>
+  <path class="ad" d="M113,292 V318"/>
+
+  <!-- per-step pipeline -->
+  <text class="t" x="236" y="200">WebGPU engine (engine.js) · one step = 2 dispatches, update then life</text>
+  <rect class="buf" x="236" y="214" width="112" height="56" rx="6"/>
+  <text class="t" x="248" y="236">state</text>
+  <text class="s" x="248" y="254">[H][W][16] f32</text>
+  <rect class="gpu" x="378" y="208" width="200" height="68" rx="6"/>
+  <text class="t" x="390" y="228">update kernel (fused)</text>
+  <text class="s" x="390" y="246">perceive 3×3 → 64+8 inputs</text>
+  <text class="s" x="390" y="262">MLP → residual × fire mask</text>
+  <rect class="buf" x="608" y="214" width="100" height="56" rx="6"/>
+  <text class="t" x="620" y="236">next, pre</text>
+  <text class="s" x="620" y="254">alive flags</text>
+  <rect class="gpu" x="738" y="208" width="194" height="68" rx="6"/>
+  <text class="t" x="750" y="228">life kernel</text>
+  <text class="s" x="750" y="246">keep cell if alive before</text>
+  <text class="s" x="750" y="262">and after (3×3 max α)</text>
+  <path class="a" d="M348,242 H378"/>
+  <path class="a" d="M578,242 H608"/>
+  <path class="a" d="M708,242 H738"/>
+  <path class="a" d="M835,276 C835,300 292,300 292,272"/>
+  <path class="a" d="M198,244 H236"/>
+
+  <rect class="gpu" x="236" y="318" width="150" height="58" rx="6"/>
+  <text class="t" x="248" y="340">brush kernel</text>
+  <text class="s" x="248" y="358">cut · toxin · growth</text>
+  <rect class="gpu" x="404" y="318" width="170" height="58" rx="6"/>
+  <text class="t" x="416" y="340">render.wgsl</text>
+  <text class="s" x="416" y="358">reads state buffer directly</text>
+  <rect class="buf" x="592" y="318" width="160" height="58" rx="6"/>
+  <text class="t" x="604" y="340">history ring</text>
+  <text class="s" x="604" y="358">60 snapshots, for rewind</text>
+  <rect class="box" x="770" y="318" width="162" height="58" rx="6"/>
+  <text class="t" x="782" y="340">cell inspector</text>
+  <text class="s" x="782" y="358">CPU re-run of one cell</text>
+  <path class="ad" d="M292,318 V272"/>
+  <path class="ad" d="M330,272 C360,300 470,300 489,318"/>
+  <path class="ad" d="M340,270 C420,300 640,300 672,318"/>
+  <rect class="box" x="404" y="394" width="170" height="40" rx="6"/>
+  <text class="t" x="416" y="419">canvas (60 fps)</text>
+  <path class="a" d="M489,376 V394"/>
+  <text class="s" x="236" y="420">no CPU round trip per step:</text>
+  <text class="s" x="236" y="436">state never leaves the GPU</text>
+
+  <!-- Lane 3: verification -->
+  <rect class="lane" x="12" y="464" width="936" height="124" rx="8"/>
+  <text class="h" x="28" y="488">Verification</text>
+  <rect class="ver" x="28" y="502" width="290" height="72" rx="6"/>
+  <text class="t" x="40" y="524">test/parity.html</text>
+  <text class="s" x="40" y="542">both engines from fixture.py's start state;</text>
+  <text class="s" x="40" y="558">max |GPU − PyTorch| over every cell and channel</text>
+  <rect class="ver" x="340" y="502" width="280" height="72" rx="6"/>
+  <text class="t" x="352" y="524">bench.html</text>
+  <text class="s" x="352" y="542">steps/s vs grid size, fused vs naive kernels,</text>
+  <text class="s" x="352" y="558">GPU timestamps; variants checked equal first</text>
+  <rect class="ver" x="642" y="502" width="290" height="72" rx="6"/>
+  <text class="t" x="654" y="524">pytest (tests/)</text>
+  <text class="s" x="654" y="542">hash RNG, model shapes, plastic rule,</text>
+  <text class="s" x="654" y="558">trait maths shared with the browser (Node)</text>
+</svg>

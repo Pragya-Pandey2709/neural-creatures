@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 PORT ?= 8790
 
-.PHONY: setup test lint train eval export fixture serve parity pages all
+.PHONY: setup test lint train eval export fixture serve parity bench pages all
 
 setup:            ## create .venv with pinned deps
 	uv sync
@@ -31,6 +31,9 @@ serve:            ## local static server for web/
 
 parity:           ## open the WGSL-vs-PyTorch parity test in a WebGPU browser
 	@echo "Run 'make serve' and open http://localhost:$(PORT)/test/parity.html"
+
+bench:            ## open the GPU kernel benchmark (results: docs/ENGINEERING.md)
+	@echo "Run 'make serve' and open http://localhost:$(PORT)/bench.html"
 
 pages:            ## publish web/ (committed files only) to the gh-pages branch that GitHub Pages serves
 	tree=$$(git rev-parse HEAD:web) && \

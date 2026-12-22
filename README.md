@@ -33,7 +33,8 @@ It needs a WebGPU browser (Chrome/Edge 113+, Safari 26+); other browsers fall ba
 | One network, four species | Each 8-number genome grows its own body: own-target error 0.0003–0.0006 vs ≥ 0.40 against the other species. All four are stable for 2,000 steps and heal 64–100% of unseen half amputations (v1: 20–28%). |
 | Plastic vs static cells | **Negative result.** Lifetime Hebbian plasticity healed unseen amputations *less* often (56%; 61% with learned decay) than the identical static network (81%). The failure mechanism was measured: synapses saturate. |
 | Evolution | Selection beat random-parent controls on all four traits. Selecting for size breeds tumour-like overgrowth. |
-| Browser = PyTorch | WebGPU and WebGL2 engines match PyTorch within ≤ 7.3e-6 after 64 steps on the same hashed update schedule. About 2,760 steps/s on an M1. |
+| Browser = PyTorch | WebGPU and WebGL2 engines match PyTorch within 1.4e-5 after 64 steps on the same hashed update schedule (all 36 parity checks under the 1e-3 tolerance). |
+| GPU kernels | A fused, vec4 WGSL update kernel runs the 4-species model at **2,389 steps/s on the 48×48 dish** (40 steps per 60 fps frame) and 6.4 million cell updates/s at 512×512 on an M1. That is **8.5–10.6× faster** than one kernel per layer and 1.75–1.96× faster than the scalar kernel it replaced ([docs/ENGINEERING.md](docs/ENGINEERING.md)). |
 
 **What's new here, to our knowledge:** we found no prior work that puts lifetime Hebbian-plastic synapses *inside* a neural cellular automaton's per-cell update rule and measures recovery from unseen damage against a matched static control. It is combined with a crossable genome and live in-browser breeding. (Short literature check in [DESIGN.md](DESIGN.md); this is a portfolio project, not a peer-reviewed claim.)
 
@@ -69,8 +70,8 @@ All numbers come from `make eval` (`nca/evaluate.py`, deterministic seeds; raw o
 ![regeneration after losing the lower half](results/axolotl/regen_half.png)
 
 **In the browser** (WebGPU, M1, measured in the Claude desktop app's Chromium pane while other ML jobs used the GPU)
-- **Shader parity:** after 64 steps from the same state with the same hashed update schedule, the WGSL engine matches PyTorch to a max abs error of 7.3e-6 with the trained weights (tolerance 1e-3). It also passes for genome-conditioned, Hebbian-plastic and static-control random models.
-- **Speed:** about 2,760 NCA steps per second on the 48×48 grid, about 46 steps of headroom per 60 fps frame. The page runs 2 steps per frame by default so you can watch growth happen.
+- **Shader parity:** after 64 steps from the same state with the same hashed update schedule, the WGSL engine matches PyTorch to a max abs error of 4.2e-6 with the trained weights (7.3e-6 with the original scalar kernel; tolerance 1e-3). It also passes for genome-conditioned, Hebbian-plastic and static-control random models.
+- **Speed:** about 2,760 NCA steps per second on the 48×48 grid with the original scalar kernel, about 46 steps of headroom per 60 fps frame (current kernels: [docs/ENGINEERING.md](docs/ENGINEERING.md)). The page runs 2 steps per frame by default so you can watch growth happen.
 - **Live wound test:** a mouse slash across the body left 239 of 322 cells. After 300 steps the creature was back to 320 cells:
 
 | cut with the mouse | 300 steps later |
@@ -210,6 +211,29 @@ Genomes are 8 numbers, so breeding is simple: a child takes each gene from one p
   - `prefers-reduced-motion` lowers the default speed;
   - phone layout tested at 375 px.
 
+## GPU engineering
+
+![architecture](docs/architecture.svg)
+
+Each step runs two WGSL compute dispatches over a GPU-resident `[H][W][16]` state buffer:
+
+- **update:** a fused kernel that does 3×3 perception, a 72→192→16 MLP in vec4 arithmetic, and the hashed stochastic update;
+- **life:** alive masking, which needs a grid-wide barrier.
+
+The render shader reads the same buffer, so the state never round-trips to the CPU. Measured on an M1 with [`web/bench.html`](web/bench.html), every variant first checked to give the same cells:
+
+| Grid | Shipped (vec4 fused) | Scalar fused (before) | Naive, one kernel per layer | WebGL2 fallback |
+|---|---|---|---|---|
+| 48² (the site) | 2,389 steps/s | 1,351 | 281 | 528 |
+| 128² | 350 | 190 | 37 | 130 |
+| 512² | 24 | 12 | 2.3 | 7.7 |
+
+- **Fusion pays most:** the naive hidden-layer kernel alone takes 13× longer than the whole fused update, because it streams intermediates through memory with uncoalesced loads.
+- **vec4 was worth another 1.75–1.96×.**
+- **Parity:** the browser engines are tested against PyTorch on a shared, bit-identical random update schedule.
+
+Throughput curves, GPU timestamps per kernel, workgroup and batching experiments, the parity method and the trade-offs: **[docs/ENGINEERING.md](docs/ENGINEERING.md)**.
+
 ## How it works (short version)
 
 | Biology | Here |
@@ -262,6 +286,8 @@ tests/      pytest suite
 web/        the static site: index / evolve / compare pages, WGSL shaders
 web/js/     engine.js (WebGPU), gl-engine.js (WebGL2), renderer, inspector, traits, page scripts
 web/test/   in-browser shader-vs-PyTorch parity test and its fixtures
+web/bench/  kernel benchmark (bench.html): naive and scalar reference kernels
+docs/       ENGINEERING.md (GPU write-up), architecture and throughput diagrams
 kaggle/     builds a self-contained Kaggle notebook for larger training runs
 results/    measured metrics and filmstrips (generated by nca/evaluate.py; demo.gif by nca/demo_gif.py)
 ```

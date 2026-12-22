@@ -236,6 +236,7 @@ P_cell += eta ⊙ (A ⊙ post·preᵀ + B ⊙ pre + C ⊙ post + D),   post = ta
   - the same PCG hash in GLSL `uint` arithmetic, so it is checked against the same PyTorch fixtures as the WGSL.
 
   It is limited to non-plastic models: the plastic step would need another 256 floats per cell.
+- **GPU kernels:** the update kernel was rewritten with vec4 arithmetic after benchmarking (1.75–1.96× more steps/s, same parity error profile). The scalar original and a naive one-kernel-per-layer version are kept in `web/bench/` as references. `docs/ENGINEERING.md` has the measurements, the parity method and the kernel trade-offs.
 - **Hosting:** the site is fully static (HTML, ES modules, WGSL, weights as `.bin` + `.json`), so GitHub Pages serves it as is. `make pages` publishes the committed `web/` tree as the `gh-pages` branch (a commit whose tree *is* `web/`), so the gitignored dev models never ship and there is no build step to go stale. It needs no Actions workflow, so it works even when CI is unavailable. All paths are relative, so the same files work under `localhost:8790/` and `/neural-creatures/`.
 - **Demo GIF:** `nca/demo_gif.py` steps the trained PyTorch model (the same weights the site loads) and writes the frames, so the README animation is real output, not a screen recording that could drift from the model.
 - **Testability:** pages split their frame work into `tick()`, because `requestAnimationFrame` stops in hidden tabs. Automated checks drive `tick()` directly.

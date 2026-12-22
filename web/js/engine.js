@@ -50,7 +50,7 @@ export class NCAEngine {
     this.preBuf = device.createBuffer({ size: cells * 4, usage: S });
     this.paramBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | CD });
     this.brushBuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | CD });
-    this.genomeBuf = device.createBuffer({ size: Math.max(this.GD, 1) * 4, usage: S | CD });
+    this.genomeBuf = device.createBuffer({ size: Math.max(this.GD, 4) * 4, usage: S | CD });  // read as vec4s
 
     const mk = (arr) => {
       const b = device.createBuffer({ size: arr.byteLength, usage: S | CD });
@@ -66,7 +66,13 @@ export class NCAEngine {
     } else {
       this.w1 = mk(w.subarray(o.w1[0], o.w1[1]));
       this.b1 = mk(w.subarray(o.b1[0], o.b1[1]));
-      this.w2 = mk(w.subarray(o.w2[0], o.w2[1]));
+      // nca.wgsl reads W2 transposed, [HID][CH], so each hidden unit's
+      // contribution to the 16 channels is 4 contiguous vec4s.
+      if (m.n_filters !== 4 || (this.CH * m.n_filters + this.GD) % 4) throw new Error('nca.wgsl needs 4 filters and a multiple-of-4 input size');
+      const w2 = w.subarray(o.w2[0], o.w2[1]);
+      const w2t = new Float32Array(w2.length);
+      for (let c = 0; c < this.CH; c++) for (let k = 0; k < m.hidden; k++) w2t[k * this.CH + c] = w2[c * m.hidden + k];
+      this.w2t = mk(w2t);
     }
 
     const pipe = (src, entry, c = consts) => device.createComputePipeline({
@@ -94,7 +100,7 @@ export class NCAEngine {
       this.brushPlastBG = bg(this.brushPlastPipe, [[0, this.plastBuf], [1, this.brushBuf]]);
     } else {
       this.updateBG = bg(this.updatePipe, [
-        [0, this.stateBuf], [1, this.nextBuf], [2, this.w1], [3, this.b1], [4, this.w2],
+        [0, this.stateBuf], [1, this.nextBuf], [2, this.w1], [3, this.b1], [4, this.w2t],
         [5, this.paramBuf], [6, this.preBuf], [7, this.genomeBuf],
       ]);
       this.lifeBG = bg(this.lifePipe, [[0, this.stateBuf], [1, this.nextBuf], [2, this.preBuf]]);
