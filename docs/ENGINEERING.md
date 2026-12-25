@@ -133,6 +133,68 @@ The error is float32 reassociation: GPUs fuse multiply-adds and the vec4 kernel 
 
 Two more checks sit on top of this. The benchmark re-verifies every kernel variant against the shipped one before timing it, and the CPU cell inspector is checked against the GPU update for the same cell (2e-7).
 
+## Hebbian-plastic cells: the math on the GPU
+
+The *Plastic vs static* page runs a second model family in which every cell carries its own small matrix of synapses that adapt live while the cell lives. Everything above (perception, fire mask, life pass) is shared; the difference is the update rule ([`web/nca_plastic.wgsl`](../web/nca_plastic.wgsl), mirroring [`nca/plastic.py`](../nca/plastic.py)).
+
+```mermaid
+flowchart LR
+  P["perception p<br/>(64 + genome)"] --> H["h = relu(W1·p + b1)<br/>128 units, fixed"]
+  H --> Z["z = tanh(Wz·h)<br/>K = 16, fixed"]
+  Z --> DX["dx = (W2 + P_cell)·z<br/>16 channel updates"]
+  PC[("P_cell<br/>16×16 per cell<br/>cell state")] --> DX
+  DX --> POST["post = tanh(dx)"]
+  POST --> HEBB["P += η ⊙ (A⊙post·zᵀ + B⊙z + C⊙post + D)<br/>only if the cell fired, clipped to ±1"]
+  Z --> HEBB
+  HEBB --> PC
+```
+
+In words:
+
+- **Fixed part:** `h = relu(W1·p + b1)` and `z = tanh(Wz·h)` are ordinary trained weights, the same in every cell.
+- **Plastic part:** the output layer is `W2 + P_cell`, where `P_cell` is a 16×16 matrix that belongs to that cell. It starts at 0 when the cell is born, changes only with that cell's own activity, and is erased when the cell dies or is cut away.
+- **Learning rule (ABCD, Najarro & Risi 2020):** after each step a fired cell updates every synapse by `η ⊙ (A ⊙ post·zᵀ + B ⊙ z + C ⊙ post + D)`, clipped to ±1. A is the classic Hebbian "fire together, wire together" term; B and C are pre-only and post-only terms; D is drift. A, B, C, D and η are **per-synapse learned parameters**: training learns *how to learn*, not just weights.
+- **Homeostatic variant:** adds a learned per-synapse decay, `P ← (1 − λ·fire)·P`, before the Hebbian add.
+- **Static control:** the identical network with the Hebbian update switched off, so `P` stays 0. Same layers and parameter count; only plasticity differs.
+
+GPU-side consequences:
+
+| | Plain / genome model | Plastic model |
+|---|---|---|
+| Per-cell state | 16 floats | 16 + 256 floats (state + `P_cell`) |
+| 48² grid | 147 KB | 2.5 MB (590k synapses) |
+| Buffers per update pass | 8 (state, next, w1, b1, w2, params, pre, genome) | 8: all weights packed into **one** buffer with substituted offsets, because WebGPU only guarantees 8 storage buffers per shader stage and the plastic pass needs state, next, weights, params, pre, genome, P and next-P |
+| Life pass | clears dead cells | also clears their synapses |
+| Brush (cut) | erases 16 channels | also erases the 256 synapses, by recompiling the same brush shader with a 256-float stride |
+| `tanh` | not used | `tanh(clamp(x, −15, 15))`: the M1 driver's `tanh` returned NaN for large inputs, caught by the parity test |
+| Training cost (Kaggle T4) | 0.10 s/iteration (static control) | 0.45 s/iteration |
+
+The plastic kernel is still the scalar formulation; the vec4 rewrite above was only applied to the plain/genome kernel that the main page runs. Its browser throughput was not benchmarked.
+
+The result is reported in the README: on unseen half-body amputations the static control healed 81%, plastic 56%, plastic with learned decay 61%. The measured mechanism is synapse saturation: the share of synapses at the ±1 clip grows from 9% at step 100 to 84% at step 2,000.
+
+## The cell inspector
+
+Clicking a cell with *Inspect cell* shows its 16 channels, the activation of each hidden unit, and the change its copy of the network is proposing. It works without touching the GPU pipeline:
+
+```mermaid
+sequenceDiagram
+  participant UI as page (app.js)
+  participant GPU as WebGPU engine
+  participant CPU as inspect.js
+  UI->>GPU: readState() — one copy of the state buffer (on demand, not per frame)
+  GPU-->>UI: [H][W][16] float32
+  UI->>CPU: inspectCell(state, x, y)
+  CPU->>CPU: 3×3 perception → 72 inputs → W1, ReLU → W2
+  CPU-->>UI: channels, hidden[192], proposed update[16]
+```
+
+- [`web/js/inspect.js`](../web/js/inspect.js) recomputes the one cell's forward pass in JavaScript from the read-back state and the same exported weights, with the same filters as the shader.
+- It was checked against the GPU's actual update for the same cell: they agree to **2e-7**, so the bars show exactly what that cell's network computed, not an approximation.
+- One cell is 35k FLOPs, trivial on the CPU; the readback is the only cost, and it happens only while inspecting.
+- The hidden-unit strip is sized from the model, so the 4-species model shows all 192 units. (An earlier version was hard-coded to 128 and silently clipped the rest; fixed.)
+- Plastic models show channels only: their proposed update also depends on the cell's 256 synapses, which the inspector doesn't read back.
+
 ## Trade-offs and what wasn't done
 
 - **Float32 throughout.** f16 would roughly double ALU throughput on Apple GPUs and halve register pressure. But the `shader-f16` feature isn't universally available, and the parity error would grow by orders of magnitude. Untested.
