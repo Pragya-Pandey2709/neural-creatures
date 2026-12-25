@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>How It Works</title>
+<meta name="description" content="How Neural Creatures works: one tiny neural network per cell, run as WebGPU compute shaders, checked against PyTorch.">
+<meta name="theme-color" content="#07090f">
+<link rel="stylesheet" href="style.css">
+<!-- Every number on this page is measured; sources are docs/ENGINEERING.md and the README. -->
+<style>
+  main.how { display: block; max-width: 820px; }
+  .how section { margin: 0 0 34px; }
+  .how h2 { font-size: 22px; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .how p { margin: 0 0 12px; color: #c9d0e2; }
+  .how .kicker { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-2); margin: 0 0 4px; }
+  .how figure { margin: 16px 0; }
+  .how figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .how svg.diagram { width: 100%; height: auto; display: block; }
+  /* keep diagram text readable on phones: scroll sideways instead of shrinking */
+  .how figure { overflow-x: auto; }
+  @media (max-width: 600px) { .how svg.diagram { min-width: 560px; } }
+  .diagram text { fill: var(--text); font: 13px ui-sans-serif, system-ui, sans-serif; }
+  .diagram .muted { fill: var(--muted); font-size: 11.5px; }
+  .diagram .box { fill: rgba(255, 255, 255, 0.04); stroke: var(--line); }
+  .diagram .gpu { fill: rgba(127, 231, 214, 0.10); stroke: rgba(127, 231, 214, 0.55); }
+  .diagram .buf { fill: rgba(255, 143, 177, 0.10); stroke: rgba(255, 143, 177, 0.55); }
+  .diagram .arrow { stroke: var(--muted); stroke-width: 1.4; fill: none; marker-end: url(#ah); }
+  .diagram .cell { fill: rgba(255, 143, 177, 0.18); stroke: rgba(255, 143, 177, 0.5); }
+  .diagram .me { fill: rgba(127, 231, 214, 0.35); stroke: var(--accent-2); }
+  table.nums { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  table.nums th, table.nums td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  table.nums th:first-child, table.nums td:first-child { text-align: left; }
+  table.nums th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .wrap-x { overflow-x: auto; }
+  .eq { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--text); overflow-x: auto; white-space: pre; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>How it works</h1>
+    <p class="tag">One tiny neural network, copied into every cell, run on your GPU 2,000+ times a second.</p>
+  </div>
+  <nav class="site-nav" aria-label="Pages">
+    <a href="./">Creatures</a>
+    <a href="evolve.html">Breed</a>
+    <a href="compare.html">Plastic vs static</a>
+    <a href="how.html" aria-current="page">How it works</a>
+  </nav>
+</header>
+
+<main class="how">
+  <section aria-labelledby="h1">
+    <p class="kicker">1 · The rule</p>
+    <h2 id="h1">Every cell runs the same small network</h2>
+    <p>The dish is a 48×48 grid. Each cell holds 16 numbers: its colour, an "alive" value, and 12 hidden chemical signals. At every step a cell looks at its 8 neighbours, feeds what it sees into a neural network with about 17,000 weights, and changes its own 16 numbers by the amount the network proposes.</p>
+    <p>No cell knows what the body should look like. The axolotl appears because millions of these local decisions add up, the way an embryo grows.</p>
+    <figure>
+      <svg class="diagram" viewBox="0 0 760 190" role="img" aria-label="A cell senses its 3 by 3 neighbourhood, a neural network turns 72 inputs into 16 changes, and the cell updates itself">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8f98b0"/></marker></defs>
+        <g transform="translate(20 35)">
+          <rect class="cell" x="0" y="0" width="36" height="36" rx="4"/><rect class="cell" x="40" y="0" width="36" height="36" rx="4"/><rect class="cell" x="80" y="0" width="36" height="36" rx="4"/>
+          <rect class="cell" x="0" y="40" width="36" height="36" rx="4"/><rect class="me" x="40" y="40" width="36" height="36" rx="4"/><rect class="cell" x="80" y="40" width="36" height="36" rx="4"/>
+          <rect class="cell" x="0" y="80" width="36" height="36" rx="4"/><rect class="cell" x="40" y="80" width="36" height="36" rx="4"/><rect class="cell" x="80" y="80" width="36" height="36" rx="4"/>
+          <text x="58" y="140" text-anchor="middle" class="muted">a cell and its neighbours</text>
+        </g>
+        <path class="arrow" d="M150,93 H196"/>
+        <rect class="box" x="200" y="50" width="150" height="86" rx="10"/>
+        <text x="275" y="80" text-anchor="middle">sense</text>
+        <text x="275" y="100" text-anchor="middle" class="muted">4 filters × 16 numbers</text>
+        <text x="275" y="117" text-anchor="middle" class="muted">+ 8-number genome = 72</text>
+        <path class="arrow" d="M350,93 H396"/>
+        <rect class="gpu" x="400" y="50" width="160" height="86" rx="10"/>
+        <text x="480" y="80" text-anchor="middle">neural network</text>
+        <text x="480" y="100" text-anchor="middle" class="muted">72 → 192 → 16</text>
+        <text x="480" y="117" text-anchor="middle" class="muted">same weights in every cell</text>
+        <path class="arrow" d="M560,93 H606"/>
+        <rect class="box" x="610" y="50" width="130" height="86" rx="10"/>
+        <text x="675" y="80" text-anchor="middle">update</text>
+        <text x="675" y="100" text-anchor="middle" class="muted">add the change</text>
+        <text x="675" y="117" text-anchor="middle" class="muted">(half the cells, at random)</text>
+      </svg>
+      <figcaption>One step for one cell. All 2,304 cells do this at the same time.</figcaption>
+    </figure>
+    <p>The network was trained in PyTorch to grow each species from a single seed cell, keep its shape, and repair random wounds. The genome, 8 numbers that every cell reads, selects which animal grows.</p>
+  </section>
+
+  <section aria-labelledby="h2">
+    <p class="kicker">2 · The GPU</p>
+    <h2 id="h2">Two compute passes per step</h2>
+    <p>The browser runs every cell in parallel as WebGPU compute shaders. The whole grid lives in one GPU buffer and never comes back to the CPU while you watch; the renderer draws straight from it.</p>
+    <figure>
+      <svg class="diagram" viewBox="0 0 760 150" role="img" aria-label="State buffer, update pass, next buffer, life pass, back to state; the renderer reads the state buffer">
+        <rect class="buf" x="10" y="40" width="120" height="56" rx="10"/><text x="70" y="64" text-anchor="middle">state</text><text x="70" y="82" text-anchor="middle" class="muted">48×48×16 floats</text>
+        <path class="arrow" d="M130,68 H170"/>
+        <rect class="gpu" x="174" y="34" width="190" height="68" rx="10"/><text x="269" y="58" text-anchor="middle">update pass</text><text x="269" y="76" text-anchor="middle" class="muted">sense + network + update,</text><text x="269" y="92" text-anchor="middle" class="muted">one fused kernel</text>
+        <path class="arrow" d="M364,68 H404"/>
+        <rect class="buf" x="408" y="40" width="100" height="56" rx="10"/><text x="458" y="72" text-anchor="middle">next</text>
+        <path class="arrow" d="M508,68 H548"/>
+        <rect class="gpu" x="552" y="34" width="190" height="68" rx="10"/><text x="647" y="58" text-anchor="middle">life pass</text><text x="647" y="76" text-anchor="middle" class="muted">cells with no living</text><text x="647" y="92" text-anchor="middle" class="muted">neighbour are cleared</text>
+        <path class="arrow" d="M647,102 C647,135 70,135 70,98"/>
+        <text x="360" y="146" text-anchor="middle" class="muted">back into state: the next step starts</text>
+      </svg>
+      <figcaption>Why two passes: a cell may only die after <em>all</em> its neighbours have updated, and a GPU can't wait for the whole grid in the middle of one pass.</figcaption>
+    </figure>
+    <p>Randomness comes from a hash of the cell's position and the step number, not a random-number generator. That makes it identical, bit for bit, in Python, WGSL and the WebGL2 fallback, which is what lets the browser be checked against PyTorch exactly.</p>
+  </section>
+
+  <section aria-labelledby="h3">
+    <p class="kicker">3 · Making it fast</p>
+    <h2 id="h3">Fusion, then vec4</h2>
+    <p>The first lesson: do everything for a cell in one kernel. Splitting the network into one kernel per layer (the obvious port of the PyTorch code) writes every intermediate value to memory, and runs about 10× slower.</p>
+    <p>The second: the network's inputs come in natural groups of four (each signal is seen through 4 filters), which is exactly the width of a GPU <code>vec4</code>. Rewriting the kernel to work in groups of four made it nearly twice as fast, with the same results.</p>
+    <div class="wrap-x">
+      <table class="nums">
+        <caption class="small" style="caption-side:bottom;text-align:left;padding-top:6px">NCA steps per second, measured on an Apple M1 (Chrome, Metal) with the 4-species model. Median of 3 timed runs per point, GPU otherwise idle.</caption>
+        <thead><tr><th>Grid</th><th>One kernel per layer</th><th>Fused (before)</th><th>Fused, vec4 (now)</th><th>vec4 speed-up</th></tr></thead>
+        <tbody>
+          <tr><td>48×48 (this site)</td><td>281</td><td>1,351</td><td>2,389</td><td>1.77×</td></tr>
+          <tr><td>128×128</td><td>37</td><td>190</td><td>350</td><td>1.84×</td></tr>
+          <tr><td>256×256</td><td>9.3</td><td>49</td><td>96</td><td>1.96×</td></tr>
+          <tr><td>512×512</td><td>2.3</td><td>12</td><td>24</td><td>1.94×</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>At 48×48 that is 40 steps of compute inside a single 60 fps frame. The site uses 2 by default and at most 16.</p>
+  </section>
+
+  <section aria-labelledby="h4">
+    <p class="kicker">4 · Cells that learn while they live</p>
+    <h2 id="h4">Hebbian plasticity</h2>
+    <p>On the <a href="compare.html">Plastic vs static</a> page, each cell also owns 256 synapses that change during its lifetime. Its output layer is the trained weights <em>plus</em> its own private matrix P, and after every step P is nudged by a learned version of Hebb's rule, "cells that fire together wire together":</p>
+    <p class="eq">dx = (W2 + P) · z
+P ← clip(P + η · (A·post·zᵀ + B·z + C·post + D), −1, 1)</p>
+    <p>A, B, C, D and η are learned for every synapse, so training discovered <em>how</em> the cells should learn, not just what they should do. P starts at zero in every new cell and is lost when the cell dies.</p>
+    <p>Honest result: it didn't help. Cells with frozen synapses healed lost lower halves more often (81% vs 56%), because the plastic synapses keep strengthening until most sit at their limit.</p>
+  </section>
+
+  <section aria-labelledby="h5">
+    <p class="kicker">5 · Looking inside one cell</p>
+    <h2 id="h5">The cell inspector</h2>
+    <p>Pick <em>Inspect cell</em> on the main page and click the creature. The page copies the grid back from the GPU once, then re-runs that single cell's network in JavaScript with the same weights, and shows its 16 numbers, its 192 hidden units and the change it is about to make. It matches what the GPU computed for that cell to within 0.0000002.</p>
+  </section>
+
+  <section aria-labelledby="h6">
+    <p class="kicker">6 · Trust, but verify</p>
+    <h2 id="h6">Checked against PyTorch</h2>
+    <p>The browser engines are re-implementations of the trained model, so a test page runs them from saved PyTorch states and compares every number of every cell after 1, 8, 32 and 64 steps. All 36 checks pass; the largest difference for the creatures on this site is 0.000014.</p>
+    <p class="small">Details, code and every measurement: <a href="https://github.com/Pragya-Pandey2709/neural-creatures/blob/main/docs/ENGINEERING.md">docs/ENGINEERING.md</a> on GitHub.</p>
+  </section>
+</main>
+</body>
+</html>
