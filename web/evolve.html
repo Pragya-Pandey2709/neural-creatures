@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#07090f">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-tour="breed">
 <header class="top">
   <div class="brand">
     <h1>Breed creatures</h1>
@@ -24,6 +24,7 @@
 <main class="evolve">
   <section aria-label="Population">
     <div class="dishes" id="dishes"></div>
+    <p class="caption wide"><strong>What you see:</strong> six creatures grown by the <em>same</em> neural network; only their 8-number genomes differ. Click two dishes to pick parents (pink ring), then breed: each child takes every gene from a random parent, plus a small mutation. The network itself never changes.</p>
     <p class="small" id="status" aria-live="polite">Click two dishes to choose parents.</p>
   </section>
 
@@ -61,5 +62,6 @@
 </main>
 
 <script type="module" src="js/evolve.js"></script>
+<script type="module" src="js/guide.js"></script>
 </body>
 </html>

@@ -102,6 +102,7 @@ async function main() {
     ui.mode = m;
     document.querySelector(`input[name=mode][value="${m}"]`).checked = true;
     $('morphSel').hidden = m !== 2;
+    document.dispatchEvent(new CustomEvent('nc:mode', { detail: m }));  // guide.js updates the caption
   };
   for (const r of document.querySelectorAll('input[name=mode]')) r.onchange = (e) => setMode(+e.target.value);
   $('morph').onchange = (e) => { ui.morph = +e.target.value; };

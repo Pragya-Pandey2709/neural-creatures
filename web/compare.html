@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#07090f">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-tour="compare">
 <header class="top">
   <div class="brand">
     <h1>Plastic vs static cells</h1>
@@ -31,6 +31,7 @@
       <div class="stage"><canvas id="cvStatic" aria-label="Static-control axolotl" role="img"></canvas></div>
       <figcaption><strong>Static control</strong> <span class="small">living cells <output id="aliveStatic">-</output></span></figcaption>
     </figure>
+    <p class="caption wide"><strong>Left:</strong> each cell has 256 synapses whose weights adapt live while it lives (Hebbian plasticity); |Δsynapse| is how fast they are changing. <strong>Right:</strong> the same network with those synapses frozen. Both get identical wounds and the same random update schedule. In our measurements the frozen cells healed better.</p>
   </section>
 
   <aside class="panel" aria-label="Controls">
@@ -67,5 +68,6 @@
 </main>
 
 <script type="module" src="js/compare.js"></script>
+<script type="module" src="js/guide.js"></script>
 </body>
 </html>
