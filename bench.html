@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kernel Benchmark</title>
+<meta name="theme-color" content="#07090f">
+<style>
+  body { background: #07090f; color: #dde; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { max-width: 70ch; color: #aab; }
+  button { font: inherit; padding: 6px 14px; background: #1c2233; color: #eef; border: 1px solid #3a4466; border-radius: 6px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #json { color: #889; font-size: 12px; }
+  canvas { width: 360px; height: 360px; max-width: 100%; display: block; margin: 12px 0; }
+  a { color: #8cf; }
+</style>
+</head>
+<body>
+<h1>NCA kernel benchmark</h1>
+<p>Times the WebGPU and WebGL2 step kernels on this GPU across grid sizes, and compares the fused update kernel with a naive one-kernel-per-layer version. It takes about a minute; keep the tab in the foreground. Results and method: <a href="https://github.com/Pragya-Pandey2709/neural-creatures/blob/main/docs/ENGINEERING.md">docs/ENGINEERING.md</a>.</p>
+<p><button id="run">Run benchmark</button> <span id="status" aria-live="polite"></span></p>
+<pre id="log"></pre>
+<canvas id="cv" aria-hidden="true"></canvas>
+<pre id="json"></pre>
+<script type="module" src="bench/bench.js"></script>
+</body>
+</html>

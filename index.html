@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#07090f">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-tour="creatures">
 <header class="top">
   <div class="brand">
     <h1>Neural Creatures</h1>
@@ -23,10 +23,13 @@
 </header>
 
 <main>
+  <div class="stage-col">
   <div class="stage" id="stage">
     <canvas id="view" aria-label="Live neural cellular automaton. Drag to cut the creature; it will regrow." role="img"></canvas>
     <div class="hint" id="hint" aria-live="polite">Drag across the creature to injure it. Watch it heal.</div>
     <div class="fallback" id="fallback" hidden></div>
+  </div>
+  <p class="caption" id="viewCaption" aria-live="polite"></p>
   </div>
 
   <aside class="panel" aria-label="Controls">
@@ -80,7 +83,7 @@
       <h3>16 channels (RGBA + 12 morphogens)</h3>
       <svg id="inspChannels" viewBox="0 0 256 70" role="img" aria-label="Channel values"></svg>
       <div id="inspNet">
-        <h3>128 hidden units (ReLU)</h3>
+        <h3><output id="inspHidN">128</output> hidden units (ReLU)</h3>
         <svg id="inspHidden" viewBox="0 0 256 20" role="img" aria-label="Hidden unit activations"></svg>
         <h3>Proposed change to each channel</h3>
         <svg id="inspUpdate" viewBox="0 0 256 70" role="img" aria-label="Proposed update"></svg>
@@ -136,5 +139,6 @@
 </dialog>
 
 <script type="module" src="js/app.js"></script>
+<script type="module" src="js/guide.js"></script>
 </body>
 </html>

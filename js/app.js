@@ -102,6 +102,7 @@ async function main() {
     ui.mode = m;
     document.querySelector(`input[name=mode][value="${m}"]`).checked = true;
     $('morphSel').hidden = m !== 2;
+    document.dispatchEvent(new CustomEvent('nc:mode', { detail: m }));  // guide.js updates the caption
   };
   for (const r of document.querySelectorAll('input[name=mode]')) r.onchange = (e) => setMode(+e.target.value);
   $('morph').onchange = (e) => { ui.morph = +e.target.value; };
@@ -208,6 +209,8 @@ async function main() {
     $('inspNet').hidden = !r.hidden;
     if (!r.hidden) return;
     const m = Math.max(...r.hidden, 1e-6);
+    $('inspHidN').textContent = r.hidden.length;  // 128 or 192, depending on the model
+    $('inspHidden').setAttribute('viewBox', `0 0 ${r.hidden.length * 2} 20`);
     $('inspHidden').innerHTML = r.hidden.map((v, i) => `<rect x="${i * 2}" y="0" width="2" height="20" fill="rgba(255,143,177,${(v / m).toFixed(3)})"/>`).join('');
     $('inspUpdate').innerHTML = bars(r.update, 70, chColour);
   }

@@ -1,6 +1,6 @@
 // Cell inspector: recomputes one cell's update on the CPU from a state
 // readback, with the same filters and weights as nca.wgsl, so the page can
-// show what the cell senses, what its 128 hidden units do, and the change it
+// show what the cell senses, what its hidden units (128 or 192) do, and the change it
 // proposes. (Plain and genome models; plastic models show channels only.)
 
 const FILTERS = [
